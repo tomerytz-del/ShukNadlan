@@ -506,9 +506,9 @@ Deno.serve(async (req: Request) => {
             effort: "low",
             onText: (delta) => sentences.push(delta),
             // "כן" על "לשמור?": השמירה מיד. סריקת הזרקה שמצאה משהו עוברת דרך המודל, כמו כל משפט אחר
-            confirmNow: findings.length || !plainSaveQuestion(all.at(-1)?.content || "")
+            confirmNow: findings.length
               ? undefined
-              : assent().then(({ ready, yes }) => yes && ready.length > 0),
+              : assent().then(({ ready, yes }) => yes && plainSaveQuestion(all.at(-1)?.content || "", ready)),
             confirmedLine: () => readyLine,
           });
           if (staged && final === TURN_INCOMPLETE) await dropStaged();

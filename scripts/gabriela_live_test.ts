@@ -241,8 +241,19 @@ eq("אין נתונים מהלוחות: נאמר רק כשביקשו אותם", 
 eq("בלי סוכן/ת ברירת מחדל", src.includes("GABRIELA_LIVE_TEST_AGENT"), false);
 
 // "כן" בלי מודל: רק על שאלת שמירה אחת, ורק תוצאה שאין בה מה לספר
-for (const q of ["לשמור דירת 4 חדרים בהרצל 12 בעפולה, להשכרה ב-4,000?", "הנכס נשמר. לפרסם אותו באתר?", "לקבוע פגישה עם דנה מחר ב-10:00?", "לאשר?"]) eq(`שאלת שמירה: ${q}`, plainSaveQuestion(q), true);
-for (const q of ["לשמור, או קודם להוסיף טלפון?", "להוסיף גם ממ״ד?", "לשמור ולהוסיף ממ״ד?", "מה הטלפון שלו?", "לשמור? ומה המחיר?", "לשמור את דנה? הטלפון חסר.", "רוצה שאחפש לה דירות?", "שמתי על המסך.", ""]) eq(`המודל מחליט: ${q}`, plainSaveQuestion(q), false);
+const waits = (tool: string, input: Record<string, unknown> = {}) => [{ tool, input }];
+const PUBLISH = waits("set_property_status", { status: "active" });
+for (const [q, p] of [
+  ["לשמור דירת 4 חדרים בהרצל 12 בעפולה, להשכרה ב-4,000?", waits("create_property")], ["דנה לוי, מחפשת 4.5 חדרים, לשמור?", waits("create_client")],
+  ["הנכס נשמר. לפרסם אותו באתר?", PUBLISH], ["לקבוע פגישה עם דנה מחר ב-10:00?", waits("agenda_add")], ["לעדכן את המחיר ל-1.45 מיליון?", waits("update_property")],
+  ["להוריד את הדירה מהפרסום?", waits("set_property_status", { status: "unpublished" })], ["לאשר?", waits("create_client")],
+] as const) eq(`שאלת שמירה: ${q}`, plainSaveQuestion(q, p), true);
+for (const [q, p] of [
+  ["לשמור, או קודם להוסיף טלפון?", waits("create_client")], ["להוסיף גם ממ״ד?", waits("create_property")], ["לשמור ולהוסיף ממ״ד?", waits("create_property")],
+  ["הכנתי את הנכס. להוסיף חניה?", waits("create_property")], ["הנכס נשמר. להוסיף תמונות?", PUBLISH], ["רוצה לעדכן פרט נוסף?", waits("update_property")],
+  ["לעדכן פרט נוסף?", waits("update_property")], ["לשמור את דנה כלקוחה?", PUBLISH], ["לפרסם אותו?", waits("create_client")], ["לפרסם אותו?", waits("set_property_status", { status: "sold" })],
+  ["לשמור?", []], ["לשמור?", [...waits("create_client"), ...PUBLISH]], ["לשמור? ומה המחיר?", waits("create_property")], ["לשמור את דנה? הטלפון חסר.", waits("create_client")], ["", PUBLISH],
+] as const) eq(`המודל מחליט: ${q}`, plainSaveQuestion(q, p), false);
 const draft = { ok: true, property_id: "p", title: "דירה", status: "unpublished", published: false, images_attached: 0, on_map: true, on_public_site: false, matching_alerts: false, needs_confirmation: true, guidance: "x", crm_link: "u", on_screen: 1 };
 eq("משפט מוכן", [
   savedSentence("create_property", {}, draft),
@@ -266,7 +277,7 @@ eq("יש מה לספר: המודל מנסח", [
   savedSentence("update_property", {}, { ok: false, error: "x" }),
   savedSentence("ask_mentor", {}, { ok: true }),
 ], Array(9).fill(null));
-eq("שאלת הפרסום המוכנה היא שאלת שמירה", plainSaveQuestion(savedSentence("create_property", {}, draft)!), true);
+eq("שאלת הפרסום המוכנה היא שאלת שמירה", plainSaveQuestion(savedSentence("create_property", {}, draft)!, PUBLISH), true);
 
 // היומן: 47 באיחור ופגישה אחת היום. עד 23.12.2026 הפגישה של היום נחתכה
 const now = Date.parse("2026-12-23T10:00:00Z");

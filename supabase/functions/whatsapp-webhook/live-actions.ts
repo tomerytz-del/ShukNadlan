@@ -173,19 +173,32 @@ export function requestAfterYes(text: string, pending: readonly { tool: string; 
   return null;
 }
 
-const SAVE_ASK = words("לשמור להוסיף לקבוע לעדכן לשנות לפתוח לפרסם לאשר לרשום להזיז לסמן לבטל להסיר להוריד לצרף לקלוט להכין לשתף להקפיץ");
-// "לשמור, או קודם להוסיף טלפון?", "לשמור ולהוסיף ממ״ד?", "מה הטלפון?": "כן" עליהן אינו אישור למה שהוכן
-const TWO_WAYS = words("או גם קודם במקום עדיין מה מי איזה איזו כמה מתי איפה למי");
+// הפועל בשאלה חייב להיות של הפעולה שמחכה: "להוסיף תמונות?" כשמחכה פרסום אינו שאלה על הפרסום. בלי "להוסיף",
+// שהוא כמעט תמיד פרט ולא הפעולה כולה. כלי שאינו כאן - המודל מחליט
+const ASKED_AS: [RegExp, ReadonlySet<string>][] = [
+  [/^(create_property|create_client|add_lead)$/, words("לשמור לפתוח לרשום לאשר")],
+  [/^(update_property|update_client)$/, words("לשמור לעדכן לשנות לאשר")],
+  [/^agenda_add$/, words("לקבוע לרשום לשמור לאשר")],
+  [/^agenda_update$/, words("להזיז לדחות לסמן לעדכן לאשר")],
+];
+const TAKE_DOWN = words("להוריד לסמן להעביר לבטל לאשר");
+// "לשמור, או קודם להוסיף טלפון?", "לשמור ולהוסיף ממ״ד?", "לעדכן פרט נוסף?": "כן" עליהן אינו אישור למה שהוכן
+const NOT_THIS = words("או גם עוד נוסף נוספת נוספים אחר אחרת משהו קודם במקום עדיין מה מי איזה איזו כמה מתי איפה למי");
 
 /**
- * התשובה שנשמעה היא שאלת אישור אחת ופשוטה. רק עליה "כן" שומר בלי לשאול את המודל (gabriela-live-llm).
- * בכל ספק false: המודל מחליט, כמו קודם, ורק לאט יותר.
+ * התשובה שנשמעה מסתיימת בשאלת אישור אחת ופשוטה על הפעולה שמחכה. רק עליה "כן" שומר בלי לשאול את המודל
+ * (gabriela-live-llm). בכל ספק false: המודל מחליט, כמו קודם, ורק לאט יותר.
  */
-export function plainSaveQuestion(answer: string): boolean {
+export function plainSaveQuestion(answer: string, pending: readonly { tool: string; input: Record<string, unknown> }[]): boolean {
   const said = answer.trim();
-  if (said.indexOf("?") !== said.length - 1) return false;
-  const all = tokens(said);
-  return all.filter((w) => SAVE_ASK.has(w.replace(/^ו/, ""))).length === 1 && !all.some((w) => TWO_WAYS.has(w));
+  if (pending.length !== 1 || said.indexOf("?") !== said.length - 1) return false;
+  const { tool, input } = pending[0];
+  const verbs = tool === "set_property_status" && !isCancel(tool, input) ? words("לפרסם להעלות לאשר")
+    : isCancel(tool, input) ? TAKE_DOWN : ASKED_AS.find(([re]) => re.test(tool))?.[1];
+  const all = tokens(said.split(/[.!:\n]\s+/).at(-1)!);
+  if (!verbs || all.some((w) => NOT_THIS.has(w) || /^ול/.test(w))) return false;
+  // "לשמור דירה בהרצל 12?" או "דירה בהרצל 12, לשמור?"
+  return verbs.has(all[0]) || verbs.has(all.at(-1)!);
 }
 
 /** הפעולה שמחכה היא הורדה או ביטול. "לפרסם?" ואחריו "תבטלי" אינו אישור לפרסם. */
