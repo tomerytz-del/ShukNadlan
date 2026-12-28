@@ -8187,7 +8187,7 @@ async function loadCostsReport(){
     sb.rpc('platform_budget_status'),
     sb.rpc('platform_admin_monthly_report', { p_months: 1 }),
     sb.rpc('admin_ads_spend', {}),
-    sb.rpc('gabriela_live_usage', { p_days: LIVE_USAGE_DAYS }),
+    sb.rpc('gabriela_live_usage'),
   ]);
   // הפרסום של התקופה ושל התקופה הקודמת - חלק מסך העלויות (docs/platform-costs.md)
   const [adsCur, adsPrev] = await Promise.all([
@@ -8450,14 +8450,13 @@ function renderCostsReport(){
 
 /* העומס של השיחות החיות עם גבריאלה (gabriela_live_usage), תמיד 14 הימים האחרונים ולא לפי התקופה שנבחרה:
    השאלה היא אם תקרת הדקות והשיחות במקביל מספיקות עכשיו. docs/gabriela-live-crm-plan.md, סעיף 6 */
-const LIVE_USAGE_DAYS = 14;
 function liveUsageBlock(live){
   const cap = Number(live.cap_minutes) || 0;
   const days = live.days || [];
   const full = days.filter(d => Number(d.blocked_all)).length;
-  const block = admBlock('שיחות חיות עם גבריאלה, ' + LIVE_USAGE_DAYS + ' הימים האחרונים',
+  const block = admBlock('שיחות חיות עם גבריאלה, 14 הימים האחרונים',
     'התקרה היום: ' + admInt(cap) + ' דקות ביום לכל הסוכנים יחד. '
-    + (full ? 'סוכנים נחסמו בגללה ' + (full === 1 ? 'ביום אחד' : 'ב-' + full + ' ימים') + '.' : 'אף סוכן/ת לא נחסם/ה בגללה.'));
+    + (full ? 'סוכנים נחסמו בגללה ' + plural(full, 'ביום אחד', 'ימים', 'ב-' + full) + '.' : 'אף סוכן/ת לא נחסם/ה בגללה.'));
   if (!days.length){
     block.appendChild(admEl('div', 'empty-state', 'לא היו שיחות חיות בתקופה הזו.'));
     return block;
@@ -8471,7 +8470,7 @@ function liveUsageBlock(live){
   const tbody = table.appendChild(admEl('tbody'));
   days.forEach(d => {
     const tr = tbody.appendChild(admEl('tr'));
-    tr.appendChild(admEl('td', null, d.day.split('-').reverse().slice(0, 2).map(Number).join('.')));
+    tr.appendChild(admEl('td', null, gabDayLabel(d.day)));
     [d.minutes, cap ? Math.round(d.minutes / cap * 100) + '%' : '', d.calls, d.agents, d.peak, d.blocked_all, d.blocked_own, d.failed]
       .forEach(v => tr.appendChild(admEl('td', 'num', v)));
   });
