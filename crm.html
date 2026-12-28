@@ -1696,6 +1696,16 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   /* לא ‎.mkt-card‎: זה השם של כרטיסי השווקים בהמשך הקובץ, והם דרסו כאן את הרקע ואת הפריסה */
   .mktcopy-card{max-width:600px;display:flex;flex-direction:column;max-height:92vh}
   .mktcopy-card .pm-body{overflow:auto}
+  .mktcopy-card.is-writing :is(.mkt-label,textarea,#mktHint,#mktSave,#mktRegen){display:none}
+  /* הנקודות של "המנטור חושב" */
+  .think-dots{display:inline-flex;gap:4px;margin-inline-start:6px;vertical-align:middle}
+  .think-dots i{width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.75}
+  @media (prefers-reduced-motion:no-preference){
+    html:not(.a11y-nomotion) .think-dots i{animation:thinkDot .6s ease-in-out infinite alternate}
+    html:not(.a11y-nomotion) .think-dots i:nth-child(2){animation-delay:.2s}
+    html:not(.a11y-nomotion) .think-dots i:nth-child(3){animation-delay:.4s}
+  }
+  @keyframes thinkDot{from{opacity:.25;transform:translateY(2px)}to{opacity:1;transform:translateY(-3px)}}
   /* אפליקציה מותקנת ישנה מזריקה את ההערה הזו לתגית המסלול בכותרת ושוברת אותה. בגרסה החדשה זה ב-native-bridge.js */
   header.crm [data-shuk-pay-note]{display:none !important}
   .mkt-facts{font-size:.78rem;color:var(--ink-soft);background:var(--paper-raised);border:1.5px solid var(--line);border-radius:var(--radius-sm);padding:9px 11px;margin-bottom:12px;line-height:1.5}
@@ -9843,6 +9853,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             <button type="button" class="mkt-btn" id="npGenDesc">✨ כתיבת נוסח מהנתונים</button>
             <span class="mkt-note" id="npGenDescHint"></span>
           </div>
+          <div id="npGenDescWait"></div>
         </div>
         <div class="field"><label for="npPostText">טקסט פוסט (לא חובה - מוכן להעתקה לרשתות/וואטסאפ)</label>
           <textarea id="npPostText" rows="3"></textarea>
@@ -12410,6 +12421,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:8px">
               <button type="button" class="btn btn-ghost" id="pfBioDraftBtn">✨ גבריאלה תנסח לי</button>
             </div>
+            <div id="pfBioWait"></div>
             <div id="pfBioDraftDone" hidden>
               <p class="pg-field-hint">זו טיוטה של גבריאלה מתוך מה ששמור בפרופיל ומהנכסים שלך. כדאי לקרוא, לתקן במילים שלך וללחוץ "שמירה".</p>
               <button type="button" class="btn btn-ghost" id="pfBioUndoBtn">↩ חזרה לטקסט הקודם</button>
@@ -13343,6 +13355,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <div class="pm-title" id="mktTitle">הצעת תיאור שיווקי</div>
     <div class="pm-body">
       <div class="mkt-facts" id="mktFacts"></div>
+      <div id="mktWait"></div>
       <div class="mkt-label">תיאור שיווקי</div>
       <textarea id="mktDesc" rows="6"></textarea>
       <div class="mkt-label">טקסט פוסט לרשתות</div>
