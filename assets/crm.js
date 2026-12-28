@@ -20168,14 +20168,15 @@ const MKT_ERRORS = {
 };
 
 /** מבקשת נוסח מהשרת. לא שומרת כלום - מחזירה טקסט למסך. */
-async function fetchMarketingCopy(propertyId){
+async function fetchMarketingCopy(propertyId, ctl = new AbortController()){
+  // בלי תקרה, חיבור שנפל היה משאיר את אנימציית הכתיבה לנצח
+  setTimeout(()=> ctl.abort(new DOMException('timeout', 'TimeoutError')), 150000);
   const { data: { session } } = await sb.auth.getSession();
   const res = await fetch(DESCRIPTION_FUNCTION_URL, {
     method:'POST',
     headers: edgeHeaders(session),
     body: JSON.stringify({ property_id: propertyId, mode:'preview' }),
-    // בלי תקרה, חיבור שנפל היה משאיר את אנימציית הכתיבה לנצח
-    signal: AbortSignal.timeout?.(150000),
+    signal: ctl.signal,
   });
   const data = await res.json().catch(()=> ({}));
   if (!res.ok || data.error){
@@ -20286,6 +20287,7 @@ document.getElementById('npGenDesc').addEventListener('click', async ()=>{
     hint.className = 'mkt-note warn';
     hint.textContent = 'נוסח חדש נכתב מהנתונים העדכניים. אפשר לערוך אותו - הוא נשמר רק בלחיצה על "שמירת שינויים".';
   } catch(err){
+    if (editingPropertyId !== propertyId) return;
     hint.className = 'mkt-note warn';
     hint.textContent = heErr(err);
   } finally {
@@ -20300,6 +20302,8 @@ let mktProperty = null;
 let mktAgentId = null;
 let mktRun = 0;            // בקשה שהחלון שלה נסגר או הוחלף אינה כותבת לחלון של נכס אחר
 let mktStopWait = null;
+let mktAbort = null;
+let mktHasDraft = false;   // יש כבר נוסח בשדות: ביטול של "נוסח נוסף" חוזר אליו
 
 function mktSetWriting(property){
   mktStopWait?.(); mktStopWait = null;
@@ -20313,12 +20317,14 @@ async function mktWriteInto(property){
   const run = ++mktRun;
   mktSetWriting(property);
   let data = null, error = null;
-  try { data = await fetchMarketingCopy(property.id); } catch(err){ error = err; }
+  mktAbort = new AbortController();
+  try { data = await fetchMarketingCopy(property.id, mktAbort); } catch(err){ error = err; }
   if (run !== mktRun) return null;
   mktSetWriting(null);
   if (error) return error;
   document.getElementById('mktDesc').value = data.marketing_description || '';
   document.getElementById('mktPost').value = data.post_text || '';
+  mktHasDraft = true;
   document.getElementById('mktHint').textContent = (property.marketing_description || '').trim()
     ? 'הנוסח נכתב מהנתונים העדכניים של הנכס. שמירה תחליף את התיאור והפוסט הקיימים.'
     : 'הנוסח נכתב מנתוני הנכס. אפשר לערוך אותו לפני השמירה.';
@@ -20331,6 +20337,7 @@ async function openMarketingCopy(property, btn, agentId){
   if (btn){ btn.disabled = true; setActionLabel(btn, 'כותב…'); }
   mktProperty = property;
   mktAgentId = agentId;
+  mktHasDraft = false;
   document.getElementById('mktFacts').textContent =
     [`מודעה #${property.listing_number ?? '-'}`, property.title, shekel(property.price)].filter(Boolean).join(' · ');
   document.getElementById('mktModal').style.display = 'flex';
@@ -20341,15 +20348,22 @@ async function openMarketingCopy(property, btn, agentId){
   if (btn){ btn.disabled = false; setActionLabel(btn, original); }
 }
 
-function closeMarketingCopy(){
+// עצירת הכתיבה: הבקשה מבוטלת, ולכן גם הכפתור בכרטיס משתחרר מיד
+function mktStopWriting(){
   mktRun++;
+  mktAbort?.abort();
   mktSetWriting(null);
+}
+function closeMarketingCopy(){
+  mktStopWriting();
   document.getElementById('mktModal').style.display = 'none';
   document.body.style.overflow = '';
   mktProperty = null;
 }
 
-document.getElementById('mktClose').addEventListener('click', closeMarketingCopy);
+document.getElementById('mktClose').addEventListener('click', ()=>{
+  if (mktStopWait && mktHasDraft) mktStopWriting(); else closeMarketingCopy();
+});
 document.getElementById('mktModal').addEventListener('click', (e)=>{
   // בזמן הכתיבה נגיעה ברקע לא סוגרת: הנוסח היה הולך לאיבוד. יש כפתור "ביטול"
   if (e.target.id === 'mktModal' && !mktStopWait) closeMarketingCopy();
@@ -20367,16 +20381,17 @@ document.getElementById('mktSave').addEventListener('click', async (e)=>{
   const desc = document.getElementById('mktDesc').value.trim();
   if (!desc){ showToast('אין מה לשמור - התיאור ריק'); return; }
   const btn = e.currentTarget;
+  const property = mktProperty;
   const original = btn.textContent;
   btn.disabled = true; btn.textContent = 'שומר…';
   const { error } = await sb.from('properties').update({
     marketing_description: desc,
     post_text: document.getElementById('mktPost').value.trim() || null,
-  }).eq('id', mktProperty.id);
+  }).eq('id', property.id);
   btn.disabled = false; btn.textContent = original;
   if (error){ showToast('שגיאה בשמירה: ' + heErr(error)); return; }
   const agentId = mktAgentId;
-  closeMarketingCopy();
+  if (mktProperty === property) closeMarketingCopy();   // בינתיים אולי נפתח נכס אחר
   showToast('התיאור השיווקי נשמר ומוצג בדף הנכס');
   if (agentId) await loadProperties(agentId);
 });
