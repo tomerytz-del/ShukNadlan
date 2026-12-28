@@ -22589,6 +22589,8 @@ function loadLeaseEnd(p){
   })().catch(()=>{});
 }
 function openEditProperty(p){
+  // הטופס נטען עם הגלריה הישנה, ושמירה שלו הייתה מוחקת את מה שעולה עכשיו
+  if (captureBusy === p.id){ showToast('התמונות של הנכס עדיין עולות. אפשר לערוך בעוד רגע.'); return; }
   editingPropertyId = p.id;
   // בלוק הסטטוס ראשון בטופס — זו הפעולה שמחפשים כשנכנסים ל"עריכה" בלי
   // שיש מה לערוך ("להוריד את זה מהאתר"), והיא לא צריכה גלילה
@@ -26387,7 +26389,7 @@ async function shareProperty(p, btn, agentId){
    התמונות נקראות מחדש מהמסד לפני הכתיבה ולא מהשורה שבזיכרון: הכרטיס עלול
    להיות ישן, וכתיבה ממנו הייתה מוחקת תמונה שנוספה בינתיים. */
 const captureInputs = {};
-let captureBusy = false;
+let captureBusy = '';   // מזהה הנכס שהתמונות שלו עולות
 function addPropertyPhotos(p, btn, agentId){
   if (captureBusy){ showToast('התמונות הקודמות עדיין עולות. עוד רגע.'); return; }
   if (editingPropertyId === p.id){
@@ -26438,7 +26440,7 @@ function pickPropertyPhotos(source, p, btn, agentId){
     const files = [...(input.files || [])];
     input.value = '';
     if (!files.length) return;
-    captureBusy = true;
+    captureBusy = p.id;
     const original = actionLabel(btn);
     btn.disabled = true; setActionLabel(btn, 'מעלה…');
     try{
@@ -26447,7 +26449,7 @@ function pickPropertyPhotos(source, p, btn, agentId){
       console.warn('photo upload failed', err);
       showToast('התמונות לא עלו: ' + heErr(err));
     } finally {
-      captureBusy = false;
+      captureBusy = '';
       btn.disabled = false; setActionLabel(btn, original);
     }
   };
@@ -26460,14 +26462,14 @@ async function uploadPropertyPhotos(p, files, agentId, onProgress){
   // אחרי העלאת המקור: מחיקה שרצה לפניה משאירה אותו יתום באחסון
   const cleanup = list => list.forEach(u => u.origDone.then(()=> store.remove([u.name, photoOrigPath(u.name)])).catch(()=>{}));
   const room = MAX_IMAGES - (p.images || []).length;
-  const chosen = files.slice(0, room);
   const done = [];
-  let lastErr = null;
+  let lastErr = null, failed = 0, over = 0;
   // אחת אחרי השנייה: פענוח של כמה תמונות מלאות יחד מפיל דפדפן בטלפון
-  for (const [i, file] of chosen.entries()){
+  for (const [i, file] of files.entries()){
+    if (done.length >= room){ over = files.length - i; break; }
     if (onProgress) onProgress(i + 1);
     try { done.push(await uploadPhotoSlot(p.id, await photoFileToSlot(file, auto))); }
-    catch (err){ lastErr = err; console.warn('photo skipped', err); }
+    catch (err){ lastErr = err; failed++; console.warn('photo skipped', err); }
   }
   if (!done.length) throw lastErr || new Error('לא נבחרו תמונות');
   const { data: fresh, error: readErr } = await sb.from('properties').select('images').eq('id', p.id).single();
@@ -26479,8 +26481,7 @@ async function uploadPropertyPhotos(p, files, agentId, onProgress){
   if (!added.length) throw new Error(`אפשר עד ${MAX_IMAGES} תמונות לנכס`);
   const { error } = await sb.from('properties').update({ images: [...images, ...added.map(u => u.url)] }).eq('id', p.id);
   if (error){ cleanup(added); throw error; }
-  const failed = chosen.length - done.length;
-  const over = files.length - chosen.length + done.length - added.length;
+  over += done.length - added.length;
   showToast([
     `${added.length === 1 ? 'התמונה נוספה' : added.length + ' תמונות נוספו'} לנכס (${images.length + added.length} מתוך ${MAX_IMAGES})`,
     failed && `${failed === 1 ? 'תמונה אחת לא עלתה' : failed + ' תמונות לא עלו'}`,

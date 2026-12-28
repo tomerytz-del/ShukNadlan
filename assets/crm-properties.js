@@ -325,9 +325,9 @@ async function openPropertySend(p, matched){
 
 function propertySendSearch(q){
   const local = v => String(v || '').replace(/\D/g, '').replace(/^(00)?972/, '0').replace(/^00/, '0');
-  const digits = local(q);
+  const raw = q.replace(/\D/g, ''), digits = local(q);
   return clientRows.filter(c => c.status !== 'closed' && (String(c.full_name || '').includes(q)
-      || (digits.length > 2 && local(c.phone).includes(digits))))
+      || (raw.length > 2 && (local(c.phone).includes(digits) || String(c.phone || '').replace(/\D/g, '').includes(raw)))))
     .slice(0, 8).map(c => ({ id:c.id, name:c.full_name, phone:c.phone || '' }));
 }
 
@@ -422,6 +422,12 @@ async function openPropertyPost(p){
   text.value = propertyPostText(p);
   const status = dlg.querySelector('[role=status]');
   status.textContent = 'הטקסט מועתק לבד. בפייסבוק ובאינסטגרם מדביקים אותו בפוסט.';
+  const showWays = open => {
+    const box = dlg.querySelector('.ps-ways');
+    box.hidden = !open;
+    dlg.querySelector('[data-pp=ways]').setAttribute('aria-expanded', String(open));
+    if (open) box.scrollIntoView({ block:'nearest' });
+  };
   // הכתובת מעודכנת תמיד ולא בלחיצה: האפליקציה קוראת את ה-href לפני המאזין של החלון
   const wa = dlg.querySelector('[data-pp=wa]');
   const syncWa = () => { wa.href = 'https://wa.me/?text=' + encodeURIComponent(text.value); };
@@ -441,15 +447,16 @@ async function openPropertyPost(p){
     const what = btn.dataset.pp;
     if (what === 'close') dlg.close();
     else if (what === 'ways'){
-      const box = dlg.querySelector('.ps-ways');
-      box.hidden = !box.hidden;
-      btn.setAttribute('aria-expanded', String(!box.hidden));
-      if (!box.hidden) box.scrollIntoView({ block:'nearest' });
+      showWays(dlg.querySelector('.ps-ways').hidden);
     } else if (what === 'wa') return;   // הקישור נפתח מעצמו
     else if (what === 'share'){
       copy();
       try { await navigator.share({ files, text: text.value }); }
-      catch (err) { if (err?.name !== 'AbortError') status.textContent = 'השיתוף לא נפתח. אפשר לפרסם עם הכפתורים שלמטה.'; }
+      catch (err) {
+        if (err?.name === 'AbortError') return;
+        status.textContent = 'השיתוף לא נפתח. אפשר לפרסם עם הכפתורים שלמטה.';
+        showWays(true);
+      }
     } else copy();   // ‏fb: הקישור נפתח מעצמו
   });
   dlg.showModal();

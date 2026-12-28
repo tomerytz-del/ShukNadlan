@@ -100,6 +100,11 @@ t = setup({ fresh: Array(7).fill("u") });
 await t.mod.uploadPropertyPhotos({ id: "p1", images: Array(6).fill("u") }, [{}, {}, {}], "ag1");
 check("יותר מהמקום: נכנס מה שיש לו מקום, העודף שעלה נמחק ונאמר", t.log.uploads.length === 2 && t.log.updates[0].images.length === 8 && t.log.removed.length === 2 && /2 תמונות לא נכנסו/.test(t.log.toasts[0]), t.log);
 
+t = setup({ fresh: Array(7).fill("u") });
+await t.mod.uploadPropertyPhotos({ id: "p1", images: Array(7).fill("u") }, [{ bad: true }, {}], "ag1");
+check("תמונה פגומה אינה תופסת את המקום של התמונה שאחריה", t.log.updates[0].images.length === 8 && !/לא נכנסה/.test(t.log.toasts[0]), t.log);
+check("עריכת הנכס חסומה בזמן שהתמונות שלו עולות", /function openEditProperty\([^\n]*\n[^\n]*\n  if \(captureBusy === /.test(src));
+
 check("האריח בכרטיס: רק לנכס של הסוכן/ת, לא בתצוגת משרד", /!officeView && \(!p\.agent_id \|\| p\.agent_id === agentId\)\)\{\s*addQuickAction\(actions, \{\s*label:'הוספת תמונות', icon:'camera'[\s\S]{0,260}addPropertyPhotos/.test(src));
 check("האייקון קיים", /\n  camera: +'<path/.test(src));
 check("הטופס והצילום חולקים את photoFileToSlot", (src.match(/photoFileToSlot\(/g) || []).length >= 3);
