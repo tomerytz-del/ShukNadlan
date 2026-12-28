@@ -8457,7 +8457,7 @@ function liveUsageBlock(live){
   const full = days.filter(d => Number(d.blocked_all)).length;
   const block = admBlock('שיחות חיות עם גבריאלה, ' + LIVE_USAGE_DAYS + ' הימים האחרונים',
     'התקרה היום: ' + admInt(cap) + ' דקות ביום לכל הסוכנים יחד. '
-    + (full ? 'סוכנים נחסמו בגללה ב-' + plural(full, 'יום אחד', 'ימים') + '.' : 'אף סוכן/ת לא נחסם/ה בגללה.'));
+    + (full ? 'סוכנים נחסמו בגללה ' + (full === 1 ? 'ביום אחד' : 'ב-' + full + ' ימים') + '.' : 'אף סוכן/ת לא נחסם/ה בגללה.'));
   if (!days.length){
     block.appendChild(admEl('div', 'empty-state', 'לא היו שיחות חיות בתקופה הזו.'));
     return block;
