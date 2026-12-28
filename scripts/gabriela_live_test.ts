@@ -4,7 +4,7 @@ import { actionsNote, asManyAsSaid, filesNote, knownNote, liveItems, openQuestio
 import { agendaCut } from "../supabase/functions/whatsapp-webhook/agenda-cut.ts";
 import { agendaCards, allClientsCard, clientCard, formCard, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard, totalsIn } from "../supabase/functions/whatsapp-webhook/live-screen.ts";
 import { agentToolMutates } from "../supabase/functions/whatsapp-webhook/lookup_turn.ts";
-import { alreadyDone, changedList, CHECKED_BEFORE_YES, confirmedInput, isAssent, isCancel, LIVE_READS, LIVE_WRITES, outboxCards, requestAfterYes, sameInput, savedCards, savesSomething } from "../supabase/functions/whatsapp-webhook/live-actions.ts";
+import { plainSaveQuestion, savedSentence, alreadyDone, changedList, CHECKED_BEFORE_YES, confirmedInput, isAssent, isCancel, LIVE_READS, LIVE_WRITES, outboxCards, requestAfterYes, sameInput, savedCards, savesSomething } from "../supabase/functions/whatsapp-webhook/live-actions.ts";
 import { boardStatusFields, presentBoardListings } from "../supabase/functions/whatsapp-webhook/board-listings.ts";
 import { demandCard } from "../supabase/functions/whatsapp-webhook/demand-matches.ts";
 import { chunk, cleanForSpeech, fillerReply, forVoice, lastMinute, recapOf, RESUME_TEXT, SentenceBuffer, SpokenLimit, splitMessages } from "../supabase/functions/gabriela-live-llm/speech.ts";
@@ -239,6 +239,34 @@ eq("כל הלקוחות: כרטיס שנפתח ב-CRM", ["כל הלקוחות", 
 eq("הכרטיס פותח את כולם, בלי הסינון של קודם", crmJs.includes("focus === 'all' && !clientId) openAllClients()"), true);
 eq("אין נתונים מהלוחות: נאמר רק כשביקשו אותם", [/ביקשו במפורש.*אין לנו כרגע נתונים.*לא ביקשו/.test(String(boardStatusFields("unavailable").board_note)), /unavailable[^+]*(?:לא מזכירים|אל תזכירי)/.test(agent)], [true, false]);
 eq("בלי סוכן/ת ברירת מחדל", src.includes("GABRIELA_LIVE_TEST_AGENT"), false);
+
+// "כן" בלי מודל: רק על שאלת שמירה אחת, ורק תוצאה שאין בה מה לספר
+for (const q of ["לשמור דירת 4 חדרים בהרצל 12 בעפולה, להשכרה ב-4,000?", "הנכס נשמר. לפרסם אותו באתר?", "לקבוע פגישה עם דנה מחר ב-10:00?", "לאשר?"]) eq(`שאלת שמירה: ${q}`, plainSaveQuestion(q), true);
+for (const q of ["לשמור, או קודם להוסיף טלפון?", "להוסיף גם ממ״ד?", "מה הטלפון שלו?", "לשמור? ומה המחיר?", "לשמור את דנה? הטלפון חסר.", "רוצה שאחפש לה דירות?", "שמתי על המסך.", ""]) eq(`המודל מחליט: ${q}`, plainSaveQuestion(q), false);
+const draft = { ok: true, property_id: "p", title: "דירה", status: "unpublished", published: false, images_attached: 0, on_map: true, on_public_site: false, matching_alerts: false, needs_confirmation: true, guidance: "x", crm_link: "u", on_screen: 1 };
+eq("משפט מוכן", [
+  savedSentence("create_property", {}, draft),
+  savedSentence("create_property", {}, { ...draft, approximate_location: "x" }),
+  savedSentence("update_property", { price: 1450000 }, { ok: true, property_id: "p", updated_fields: ["price"], link: "u" }),
+  savedSentence("update_property", { price: 5, rooms: 4 }, { ok: true, property_id: "p", updated_fields: ["price", "rooms"] }),
+  savedSentence("set_property_status", {}, { ok: true, property_id: "p", title: "דירה", status: "active" }),
+  savedSentence("create_client", {}, { ok: true, client_id: "c", full_name: "דנה לוי", ask: [], needs: "x", guidance: "x", cities_note: undefined }),
+  savedSentence("agenda_add", {}, { ok: true, item: { title: "פגישה עם דנה", when: "יום שלישי, 5.1, 10:00" }, reminder: "x", guidance: "x" }),
+  savedSentence("agenda_update", {}, { ok: true, action: "cancel", item: { title: "פגישה" } }),
+], ["הנכס נשמר. לפרסם אותו באתר?", "הנכס נשמר, והמיקום על המפה מוערך. לפרסם אותו באתר?", "המחיר עודכן ל-1,450,000.", "הנכס עודכן.", "הנכס עלה לאתר.",
+  "הכרטיס של דנה לוי נשמר.", "רשמתי ביומן: פגישה עם דנה, יום שלישי, 5.1, 10:00.", "ביטלתי ביומן."]);
+eq("יש מה לספר: המודל מנסח", [
+  savedSentence("create_property", {}, { ...draft, needs_price: true }),
+  savedSentence("create_property", {}, { ...draft, images_held: 2 }),
+  savedSentence("create_client", {}, { ok: true, full_name: "דנה", matches_now: { total: 3 } }),
+  savedSentence("create_client", {}, { ok: true, full_name: "דנה", ask: ["באיזו עיר?"] }),
+  savedSentence("add_lead", {}, { ok: true, duplicate: true, saved: false }),
+  savedSentence("agenda_add", {}, { ok: true, item: { title: "x", when: "y" }, client_followup: "הלקוח יקבל הודעה" }),
+  savedSentence("set_property_status", {}, { ok: true, status: "active", note: "x" }),
+  savedSentence("update_property", {}, { ok: false, error: "x" }),
+  savedSentence("ask_mentor", {}, { ok: true }),
+], Array(9).fill(null));
+eq("שאלת הפרסום המוכנה היא שאלת שמירה", plainSaveQuestion(savedSentence("create_property", {}, draft)!), true);
 
 // היומן: 47 באיחור ופגישה אחת היום. עד 23.12.2026 הפגישה של היום נחתכה
 const now = Date.parse("2026-12-23T10:00:00Z");

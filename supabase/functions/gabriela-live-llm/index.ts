@@ -22,7 +22,7 @@ import { AGENT_TYPED_KINDS, scanInjection, typedGuard } from "../_shared/injecti
 import { timingSafeEqual } from "../_shared/meta-leads.ts";
 import { paidSubscriptionOk } from "../_shared/paid-tier.ts";
 import { formCard, type LiveScreen, type ScreenCard } from "../whatsapp-webhook/live-screen.ts";
-import { rowsToFix, alreadyDone, isAssent, isCancel, LIVE_READS, LIVE_WRITES, type LiveFiles, type LiveWrites, requestAfterYes, sameInput } from "../whatsapp-webhook/live-actions.ts";
+import { rowsToFix, alreadyDone, isAssent, isCancel, LIVE_READS, LIVE_WRITES, type LiveFiles, type LiveWrites, plainSaveQuestion, requestAfterYes, sameInput, savedSentence } from "../whatsapp-webhook/live-actions.ts";
 import { actionsNote, asManyAsSaid, filesNote, knownNote, type LiveAction, type LiveContext, type LiveItem, liveItems, openQuestion, pickCards, resumeNote, said } from "./items.ts";
 import { MAX_SENTENCES, chunk, fillerReply, forVoice, lastMinute, type LiveMessage, recapOf, RESUME_TEXT, SentenceBuffer, SpokenLimit, splitMessages } from "./speech.ts";
 
@@ -157,6 +157,14 @@ Deno.serve(async (req: Request) => {
   const at = new Date(arrivedAt).toISOString();
   const waiting = async () => (await actsP).filter((a) => a.status === "pending" && a.turn === turnNo - 1);
   let claimed = false, askPublish = false;
+  let readyLine: string | null = null;
+  /** מה מחכה לאישור, והאם המשפט הזה מאשר אותו. */
+  const assent = async () => {
+    const ready = await waiting();
+    const clean = isAssent(userText, ready.some((a) => isCancel(a.tool, a.input)));
+    const more = clean ? null : requestAfterYes(userText, ready);
+    return { ready, more, yes: (asked || (ready.length > 0 && ready.every((a) => a.heard))) && (clean || !!more) };
+  };
   const writes: LiveWrites = {
     async stage(tool, input, check) {
       if (alreadyDone(await actsP, tool, input)) {
@@ -205,11 +213,8 @@ Deno.serve(async (req: Request) => {
       };
     },
     async confirm(run) {
-      const ready = await waiting();
-      const cancelling = ready.some((a) => isCancel(a.tool, a.input));
-      const clean = isAssent(userText, cancelling);
-      const more = clean ? null : requestAfterYes(userText, ready);
-      if (!(asked || (ready.length && ready.every((a) => a.heard))) || !(clean || more)) {
+      const { ready, more, yes } = await assent();
+      if (!yes) {
         const { data } = await supabase.from("gabriela_live_actions").select("id").eq("call_id", callId).eq("claimed_turn", turnNo);
         if (data?.length) {
           return {
@@ -252,6 +257,7 @@ Deno.serve(async (req: Request) => {
         draft.result = { ...draft.result, guidance: "הנכס נשמר ועוד לא פורסם. במשפט אחד: נשמר, ולפרסם אותו באתר? אישור בתור הבא הוא confirm_action." };
       }
       const also = more ? { also_asked: `באותו משפט ביקשו גם: "${more}". להמשיך לזה עכשיו בכלי המתאים, ולומר יחד מה נשמר ומה נמצא.` } : {};
+      if (results.length === 1 && !more && (!draft || askPublish)) readyLine = savedSentence(results[0].tool, order[0].input, results[0].result);
       if (results.length === 1) return { ...results[0].result, ...(pinned.length ? { on_screen: pinned.length } : {}), ...also };
       return { ...also, ok: results.some((r) => r.result.ok !== false), note: "כל פעולה לחוד. לומר מה נשמר ומה לא.", results };
     },
@@ -499,6 +505,11 @@ Deno.serve(async (req: Request) => {
             model: GABRIELA_SONNET,
             effort: "low",
             onText: (delta) => sentences.push(delta),
+            // "כן" על "לשמור?": השמירה מיד. סריקת הזרקה שמצאה משהו עוברת דרך המודל, כמו כל משפט אחר
+            confirmNow: findings.length || !plainSaveQuestion(all.at(-1)?.content || "")
+              ? undefined
+              : assent().then(({ ready, yes }) => yes && ready.length > 0),
+            confirmedLine: () => readyLine,
           });
           if (staged && final === TURN_INCOMPLETE) await dropStaged();
         }

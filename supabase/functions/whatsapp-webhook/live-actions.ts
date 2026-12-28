@@ -172,6 +172,21 @@ export function requestAfterYes(text: string, pending: readonly { tool: string; 
   return null;
 }
 
+const SAVE_ASK = /(?:^| )ו?(?:לשמור|להוסיף|לקבוע|לעדכן|לשנות|לפתוח|לפרסם|לאשר|לרשום|להזיז|לסמן|לבטל|להסיר|להוריד|לצרף|לקלוט|להכין|לשתף|להקפיץ)(?: |$)/;
+// "לשמור, או קודם להוסיף טלפון?", "להוסיף גם ממ״ד?", "מה הטלפון?": "כן" עליהן אינו אישור למה שהוכן
+const TWO_WAYS = words("או גם קודם במקום עדיין מה מי איזה איזו כמה מתי איפה למי");
+
+/**
+ * התשובה שנשמעה היא שאלת אישור אחת ופשוטה. רק עליה "כן" שומר בלי לשאול את המודל (gabriela-live-llm).
+ * בכל ספק false: המודל מחליט, כמו קודם, ורק לאט יותר.
+ */
+export function plainSaveQuestion(answer: string): boolean {
+  const said = answer.trim();
+  if (said.indexOf("?") !== said.length - 1) return false;
+  const all = said.replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  return SAVE_ASK.test(all) && !all.split(" ").some((w) => TWO_WAYS.has(w));
+}
+
 /** הפעולה שמחכה היא הורדה או ביטול. "לפרסם?" ואחריו "תבטלי" אינו אישור לפרסם. */
 export const isCancel = (tool: string, input: Record<string, unknown>) =>
   /^(cancel|remove|unshare|discard)_/.test(tool) || (tool === "agenda_update" && input.action === "cancel") ||
@@ -195,6 +210,53 @@ export function alreadyDone(actions: readonly DoneAction[], tool: string, input:
   if (!/^(create_property|create_client|update_property|update_client)$/.test(tool)) return false;
   const last = actions.filter((a) => a.tool === tool && a.status === "done" && a.result?.ok === true).at(-1);
   return !!last && asText(last.input) === asText(input);
+}
+
+// מה שמותר להתעלם ממנו: מזהים, מה שכבר על המסך, והנחיות שהמשפט המוכן ממלא. **כל שדה אחר מחזיר למודל**
+const QUIET = new Set(("ok property_id client_id lead_id title full_name status published updated_fields images_attached on_map on_public_site matching_alerts " +
+  "needs_confirmation guidance reply_note crm_link link needs neighborhood saved_to item reminder action on_screen").split(" "));
+const STATUS_SAID: Record<string, string> = {
+  active: "הנכס עלה לאתר.", unpublished: "הנכס ירד מהפרסום.", archived: "הנכס עבר לארכיון.",
+  sold: "סימנתי שהנכס נמכר.", rented: "סימנתי שהנכס הושכר.",
+};
+
+/**
+ * המשפט שאחרי שמירה נקייה, בלי לשאול את המודל. null: יש בתוצאה מה לומר (התאמות, שאלה, אזהרה, שדה שלא
+ * מוכר כאן), והמודל מנסח. לכן שדה חדש בתוצאה של כלי נאמר תמיד, גם אם לא הוסיפו אותו לכאן.
+ */
+export function savedSentence(tool: string, input: Record<string, unknown>, result: Record<string, unknown>): string | null {
+  // deno-lint-ignore no-explicit-any
+  const r = JSON.parse(JSON.stringify(result)) as Record<string, any>;
+  if (r.ok !== true) return null;
+  const guessed = tool === "create_property" && !!r.approximate_location;
+  if (guessed) delete r.approximate_location;
+  if (Object.entries(r).some(([k, v]) => !QUIET.has(k) && !(Array.isArray(v) && !v.length))) return null;
+  switch (tool) {
+    case "create_property": {
+      const saved = `הנכס נשמר${r.published ? " ועלה לאתר" : ""}${guessed ? ", והמיקום על המפה מוערך" : ""}.`;
+      return r.needs_confirmation ? `${saved} לפרסם אותו באתר?` : saved;
+    }
+    case "update_property": {
+      const price = Number(input.price);
+      return price > 0 && String(r.updated_fields) === "price" ? `המחיר עודכן ל-${price.toLocaleString("en-US")}.` : "הנכס עודכן.";
+    }
+    case "set_property_status":
+      return STATUS_SAID[r.status] || null;
+    case "create_client":
+      return r.full_name ? `הכרטיס של ${r.full_name} נשמר.` : null;
+    case "update_client":
+    case "set_client_status":
+      return r.full_name ? `הכרטיס של ${r.full_name} עודכן.` : null;
+    case "add_lead":
+      return "הליד נשמר בלידים שלך.";
+    case "agenda_add":
+    case "agenda_update": {
+      if (!r.item?.title || r.item.client_followup) return null;
+      if (tool === "agenda_add") return `רשמתי ביומן: ${r.item.title}, ${r.item.when}.`;
+      return r.action === "done" ? "סימנתי שבוצע." : r.action === "cancel" ? "ביטלתי ביומן." : r.action === "reschedule" ? `הזזתי ל${r.item.when}.` : null;
+    }
+  }
+  return null;
 }
 
 /** כפתורי הקישור של הכלים, ככרטיסים על המסך. כפתורי תשובה אינם חלים בשיחה. */

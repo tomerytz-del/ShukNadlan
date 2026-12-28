@@ -21,6 +21,7 @@
 import {
   addDays,
   coachNotification,
+  partialAnswer,
   splitGap,
   stripRefTokens,
   agentFingerprintSource,
@@ -462,6 +463,11 @@ check("המנטורים יודעים שאפשר לשאול דרך גבריאלה
   check("התראת הבוקר: שורה אחת, כותרת וצעדים ממוספרים", n.title === "המנטור: יום של גיוס" && n.body === "1. לחזור לליד · 2. CMA לפגישה" && !/\n/.test(n.title + n.body), n);
 }
 {
+  const FULL = "[נושא חסר: שמאות]\n**קודם כול** לענות לבעלים/לקוח.\n2. דוח: https://shuknadlan.co.il/crm?goto=cma ואז פגישה.";
+  const steps = Array.from({ length: FULL.length + 1 }, (_, i) => partialAnswer(FULL.slice(0, i)));
+  check("תשובה בזרימה: בלי הסימון, בלי ** ובלי קישור חצוי",
+    steps.every((t) => !/נושא חסר|\[|\*/.test(t) && (!t.includes("http") || t.includes("goto=cma ")))
+    && steps.at(-1) === cleanAnswer(splitGap(FULL).answer) && steps.some((t) => t === "קודם כול"));
   const g = splitGap("[נושא חסר: עסקאות ירושה]\nעל זה עוד אין לי את השיטה.");
   const none = splitGap("תשובה רגילה [נושא חסר: באמצע] לא נחשבת");
   check("כשאין ידע: הסימון בשורה הראשונה יורד ונשמר", g.gap === "עסקאות ירושה" && g.answer === "על זה עוד אין לי את השיטה." && none.gap === null, g);

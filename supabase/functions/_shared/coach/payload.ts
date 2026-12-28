@@ -496,6 +496,14 @@ export function cleanAnswer(raw: unknown): string {
   return t.length > 2400 ? t.slice(0, 2399).trimEnd() + "…" : t;
 }
 
+/* מה מותר להציג מתשובה שעוד נכתבת (‏coach-ask, ‏stream). ריק כל עוד ייתכן שזה סימון "נושא חסר";
+   מילה אחרונה עם לוכסן היא אולי קישור חצוי, ו-** שלא נסגר עוד יתנקה. התשובה הסופית מחליפה הכול. */
+export function partialAnswer(raw: string): string {
+  if (/^\s*\[[^\]\n]*$/.test(raw)) return "";
+  const t = splitGap(raw).answer.replace(/(?:https?\S*|\S*\/\S*)$/, "");
+  return cleanAnswer(t).replaceAll("**", "").replace(/[*#\s]+$/, "");
+}
+
 /* הוותק שהמנטור מקבל, כטווח בעברית: קודם מה שהסוכן/ת ענה/תה במנטור
    (coach_preferences.experience, פרטי), ואם לא ענה/תה - מ-years_experience
    שבפרופיל. בלי שניהם - null, והמנטור מסיק מהשאלה. */

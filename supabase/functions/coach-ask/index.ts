@@ -19,9 +19,11 @@
 //
 // גוף הבקשה: { kind: 'agent' | 'team' | 'office', question: string }
 // תשובה:     { answer, remaining }  או  { error }
+// עם stream: true - ‏text/event-stream: ‏{ at, add } תוך כדי כתיבה (מהתו at הטקסט הוא add),
+// ובסוף { answer, remaining } או { error }. הסוף הוא הקובע, גם אם דבר לא הגיע לפניו.
 // ============================================================================
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { createClient } from "jsr:@supabase/supabase-js@2";
+import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { askCoach } from "../_shared/coach/ask.ts";
 import type { CoachKind, Row } from "../_shared/coach/payload.ts";
 
@@ -39,6 +41,41 @@ function corsHeaders() {
 }
 function json(obj: unknown, status = 200) {
   return new Response(JSON.stringify(obj), { status, headers: corsHeaders() });
+}
+
+const FLUSH_MS = 80;
+
+function streamed(service: SupabaseClient, memberId: string, kind: CoachKind, question: unknown): Response {
+  const enc = new TextEncoder();
+  let open = true;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const send = (obj: unknown) => { if (open) controller.enqueue(enc.encode(`data: ${JSON.stringify(obj)}\n\n`)); };
+      let sent = "", latest = "", timer: ReturnType<typeof setTimeout> | undefined;
+      const flush = () => {
+        timer = undefined;
+        let at = 0;
+        while (at < sent.length && sent[at] === latest[at]) at++;
+        if (at < sent.length || at < latest.length) send({ at, add: latest.slice(at) });
+        sent = latest;
+      };
+      const work = askCoach(service, memberId, kind, question, {
+        onText: (soFar) => { latest = soFar; timer ??= setTimeout(flush, FLUSH_MS); },
+      }).catch((err) => {
+        console.error("coach ask stream failed", String((err as Error)?.message || err).slice(0, 200));
+        return { error: "coach_unavailable" };
+      }).then((r) => {
+        clearTimeout(timer);
+        send(r);
+        if (open) controller.close();
+      });
+      // מי שסגר/ה את הדף באמצע: התשובה כבר שולמה, והשורה ביומן (המכסה) נכתבת
+      // @ts-ignore - EdgeRuntime.waitUntil זמין ב-Edge Functions של Supabase
+      EdgeRuntime.waitUntil(work);
+    },
+    cancel() { open = false; },
+  });
+  return new Response(body, { headers: { ...corsHeaders(), "Content-Type": "text/event-stream", "Cache-Control": "no-cache" } });
 }
 
 Deno.serve(async (req: Request) => {
@@ -67,6 +104,7 @@ Deno.serve(async (req: Request) => {
   if (!me) return json({ error: "no_matching_agent_profile" }, 403);
 
   // הלוגיקה כולה ב-_shared/coach/ask.ts, משותפת עם גבריאלה בוואטסאפ
+  if (body.stream === true) return streamed(service, me.id as string, String(body.kind || "") as CoachKind, body.question);
   const r = await askCoach(service, me.id as string, String(body.kind || "") as CoachKind, body.question);
   if ("error" in r) {
     return json({ error: r.error, ...(r.remaining != null ? { remaining: r.remaining } : {}) }, r.status);

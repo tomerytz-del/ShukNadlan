@@ -96,6 +96,14 @@ export function textBurstWaitMs(opts: {
   return opts.quickMs;
 }
 
+/**
+ * ההודעה כבר ישבה אצלנו בזמן ההורדה והתמלול, ומה שנשלח אחריה כבר ברצף. ההמתנה היא רק
+ * מה שנשאר מהחלון. רק בחלון הקצר: אלבום פתוח ממשיך לחכות את מלוא החלון שלו.
+ */
+export function afterTranscribeMs(waitMs: number, quickMs: number, transcribeMs: number | null): number {
+  return waitMs === quickMs ? Math.max(0, waitMs - (transcribeMs ?? 0)) : waitMs;
+}
+
 export function setTurnClock(agentId: string, clock: TurnClock) {
   // הודעה שנייה ברצף אינה מוחקת את הראשונה: ההמתנה נמדדת מהראשונה, והתמלול נצבר.
   // סוג התור נשאר זה שמסביר את ההמתנה (תמונה לפני כיתוב נשארת image).

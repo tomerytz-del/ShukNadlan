@@ -2,7 +2,7 @@
 //   node --experimental-strip-types scripts/gabriela_turn_timing_test.ts
 import { readFileSync } from "node:fs";
 import {
-  buildTimingRow, clearTurnClock, CLOCK_MERGE_MS, kindOfMessage, newTurnTiming, noteLlm, noteTool,
+  afterTranscribeMs, buildTimingRow, clearTurnClock, CLOCK_MERGE_MS, kindOfMessage, newTurnTiming, noteLlm, noteTool,
   recordTurnTiming, resetTimingFlagCache, setTurnClock, takeTurnClock, textBurstWaitMs,
 } from "../supabase/functions/whatsapp-webhook/turn-timing.ts";
 
@@ -75,6 +75,8 @@ await test("טקסט עם תמונה ישנה לא מחכה את חלון האל
   eq(textBurstWaitMs({ quickMs: 1500, albumMs: 4000, pendingImages: 2, newestImageAt: 8_000, now: 10_000 }), 4000);
   eq(textBurstWaitMs({ quickMs: 1500, albumMs: 4000, pendingImages: 2, newestImageAt: 1_000, now: 10_000 }), 1500);
   eq(textBurstWaitMs({ quickMs: 1500, albumMs: 4000, pendingImages: 2, newestImageAt: null, now: 10_000 }), 4000);
+  // התמלול הוא חלק מההמתנה, אבל אלבום פתוח מחכה את מלוא החלון
+  eq([[1500, 3100], [1500, 900], [1500, null], [4000, 3100]].map(([w, t]) => afterTranscribeMs(w!, 1500, t)), [0, 600, 1500, 4000]);
 });
 
 await test("שעון: נלקח פעם אחת, ופג אחרי 3 דקות", () => {

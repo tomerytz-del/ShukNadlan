@@ -12,7 +12,7 @@ import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import Anthropic from "npm:@anthropic-ai/sdk@0.120.0";
 import {
   addDays, askHistory, cleanAnswer, cleanQuestion, experienceLabel, type CoachKind, compactAgent, compactPeriod, compactTeams, type Genders,
-  Refs, type Row, splitGap, summaryForAsk,
+  partialAnswer, Refs, type Row, splitGap, summaryForAsk,
 } from "./payload.ts";
 import { askSystemPrompt, cleanTone, type CoachManages } from "./prompts.ts";
 
@@ -120,8 +120,10 @@ export function spokenAnswerNote(gender: unknown): string {
 /* השאלה עצמה. ‏memberId הוא של מי שמחובר/ת - הקורא/ת אחראי/ת לזה. */
 export async function askCoach(
   service: SupabaseClient, memberId: string, kind: CoachKind, rawQuestion: unknown,
-  opts: { voice?: boolean } = {},
+  opts: { voice?: boolean; /** התשובה עד עכשיו, תוך כדי כתיבה (coach-ask). מה שחוזר בסוף הוא הקובע. */ onText?: (soFar: string) => void } = {},
 ): Promise<AskResult> {
+  const startedAt = Date.now();
+  let firstMs: number | null = null;
   if (!Deno.env.get("ANTHROPIC_API_KEY")) return { error: "coach_unavailable", status: 503 };
   if (!["agent", "team", "office"].includes(kind)) return { error: "bad_kind", status: 400 };
   const question = cleanQuestion(rawQuestion);
@@ -165,7 +167,7 @@ export async function askCoach(
 
   let response: Anthropic.Beta.Messages.BetaMessage;
   try {
-    response = await anthropic().beta.messages.create({
+    const stream = anthropic().beta.messages.stream({
       model: MODEL,
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
@@ -182,6 +184,15 @@ export async function askCoach(
         },
       ],
     });
+    let raw = "";
+    stream.on("text", (delta: string) => {
+      raw += delta;
+      const soFar = partialAnswer(raw);
+      if (!soFar) return;
+      firstMs ??= Date.now() - startedAt;
+      opts.onText?.(soFar);
+    });
+    response = await stream.finalMessage();
   } catch (err) {
     console.error("coach ask failed", err instanceof Anthropic.APIError ? err.status : "network");
     return { error: "coach_unavailable", status: 503 };
@@ -197,14 +208,18 @@ export async function askCoach(
   const inputTokens = response.usage.input_tokens + (response.usage.cache_read_input_tokens ?? 0) +
     (response.usage.cache_creation_input_tokens ?? 0);
   // ‏channel רק בשאלה בקול: שאלה מוקלדת נכתבת כמו קודם, גם לפני שהמיגרציה רצה
-  const { data: logRow, error: logErr } = await service.from("coach_questions").insert({
+  const row = {
     ...(opts.voice ? { channel: "voice" } : {}),
     agent_id: me.id, agency_id: me.agency_id, kind, question, answer, gap_topic: raw.gap,
     model: response.model, input_tokens: inputTokens, output_tokens: response.usage.output_tokens,
     // בנפרד, כדי שהערכת העלות (ai_usage_costs) תתמחר מטמון במחיר שלו
     cache_read_tokens: response.usage.cache_read_input_tokens ?? 0,
     cache_write_tokens: response.usage.cache_creation_input_tokens ?? 0,
-  }).select("id").maybeSingle();
+  };
+  const log = (r: Row) => service.from("coach_questions").insert(r).select("id").maybeSingle();
+  let { data: logRow, error: logErr } = await log({ ...row, first_ms: firstMs, total_ms: Date.now() - startedAt });
+  // הפונקציה עולה לפני המיגרציה 20280630090000, והמכסה נשענת על השורה
+  if (logErr?.code === "PGRST204") ({ data: logRow, error: logErr } = await log(row));
   // יומן שלא נכתב אינו מפיל תשובה שכבר שולמה, אבל המכסה נשענת עליו
   if (logErr) console.error("coach ask log failed", logErr.message);
 
