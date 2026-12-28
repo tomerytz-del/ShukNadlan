@@ -2330,11 +2330,16 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
      בטלפון גיליון מלמטה, במחשב חלון במרכז. */
   .ps-dialog{width:min(460px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:0;border-radius:22px;overflow:hidden;
     background:#fff;color:#0f172a;box-shadow:0 24px 60px rgba(14,26,51,.25);font-family:inherit}
-  .ps-dialog[open]{display:flex;flex-direction:column}
+  .ps-dialog{flex-direction:column}   /* גם בזמן היציאה, כש-[open] כבר ירד */
+  .ps-dialog[open]{display:flex}
   .ps-dialog::backdrop{background:rgba(12,26,44,.55)}
-  /* תנועה (הסקיל animate): במחשב נכנס במרכז, בטלפון עולה מלמטה ויורד חזרה. היציאה נשענת על allow-discrete,
-     ו-removeOnClose ב-crm.js ממתין לה; דפדפן שאינו תומך פותח וסוגר מיד */
-  .ps-dialog,.ps-dialog::backdrop{transition:opacity .2s var(--ease-out,ease-out),transform .2s var(--ease-out,ease-out),display .2s allow-discrete,overlay .2s allow-discrete}
+  /* תנועה (הסקיל animate): במחשב נכנס במרכז, בטלפון עולה מלמטה ויורד חזרה. ו-removeOnClose
+     ב-crm.js ממתין ליציאה; בדפדפן שאינו תומך בה (אייפון) הסגירה מיידית, כמו קודם */
+  .ps-dialog,.ps-dialog::backdrop{transition:opacity .2s var(--ease-out,ease-out),transform .2s var(--ease-out,ease-out)}
+  /* יציאה רק כשגם overlay עובר מעבר: בלעדיו החלון יוצא מהשכבה העליונה מיד ומצויר לרגע בתחתית הדף */
+  @supports (overlay:auto) and (transition-behavior:allow-discrete){
+    .ps-dialog,.ps-dialog::backdrop{transition:opacity .2s var(--ease-out,ease-out),transform .2s var(--ease-out,ease-out),display .2s allow-discrete,overlay .2s allow-discrete}
+  }
   .ps-dialog:not([open]){opacity:0;transform:scale(.97);pointer-events:none}
   .ps-dialog:not([open])::backdrop{opacity:0}
   @starting-style{
