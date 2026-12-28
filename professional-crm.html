@@ -44,6 +44,8 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
         crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <!-- התחברות עם Apple. לא מצייר כפתור כל עוד SHUK_APPLE_SIGNIN הוא false. -->
 <script defer src="assets/apple-signin.js"></script>
+<!-- כניסה עם טביעת אצבע (passkey), docs/passkey-login.md. נטען לפני יצירת הלקוח -->
+<script src="assets/passkey.js"></script>
 <style>
   :root{
     --ink:#0d1b3d; --ink-soft:#4a5578; --paper:#f4f7fe; --paper-raised:#ffffff;
@@ -257,6 +259,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       <h2>מדף הלידים</h2>
       <div class="note" style="margin-top:0">הגישה למדף הלידים ממתינה לאישור הנהלת האתר. נעדכן כשהיא נפתחת.</div>
     </section>
+
+    <!-- הפעלה והסרה של כניסה עם טביעת אצבע (assets/passkey.js). מוסתר כשהספק כבוי -->
+    <section class="card" id="passkeyCard" hidden></section>
 
     <!-- מחיקת החשבון (Apple 5.1.1(v), Google Play). אישור כפול: הבנה מאחורי סימון, ואז הקלדת "מחיקת חשבון".
          הכול נקבע בשרת (close-account, close_professional_account). docs/account-closure.md -->

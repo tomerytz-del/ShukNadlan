@@ -43,6 +43,8 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
         crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <!-- התחברות עם Apple. לא מצייר כפתור כל עוד SHUK_APPLE_SIGNIN הוא false. -->
 <script src="assets/apple-signin.js"></script>
+<!-- כניסה עם טביעת אצבע (passkey), docs/passkey-login.md. נטען לפני יצירת הלקוח -->
+<script src="assets/passkey.js"></script>
 <style>
   :root{
     --ink:#0d1b3d; --ink-soft:#4a5578; --ink-muted:#6b7796;
@@ -491,6 +493,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         </div>
       </form>
 
+      <!-- הפעלה והסרה של כניסה עם טביעת אצבע (assets/passkey.js). מוסתר כשהספק כבוי -->
+      <div class="card" id="passkeyCard" style="margin-top:16px" hidden></div>
+
       <!-- מחיקת החשבון (Apple 5.1.1(v), Google Play). הכפתור פותח אישור
            כפול: הבנה מאחורי סימון, ואז הקלדת "מחיקת חשבון". הכול נקבע בשרת
            (close-account, ‏close_developer_account). docs/account-closure.md -->
@@ -815,7 +820,7 @@ const IMAGE_BUCKET = 'property-images';
 
 const el = id => document.getElementById(id);
 const esc = ProjectCard.escapeHtml;
-const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, window.ShukPasskey ? ShukPasskey.clientOptions : undefined) : null;
 
 let developer = null;
 let projects = [];
@@ -910,8 +915,16 @@ function show(which){
 const showLogin = (msg)=>{
   show('loginScreen');
   if (msg) setMsg('lgMsg', msg, 'err');
+  if (window.ShukPasskey) ShukPasskey.mountLogin({
+    sb, google: el('googleBtn'), divider: document.querySelector('#loginScreen .or-divider'),
+    message: (text)=> setMsg('lgMsg', text, 'err'), onSession: ()=> boot(),
+  });
 };
-const showApp = ()=> show('appScreen');
+const showApp = ()=>{
+  show('appScreen');
+  if (window.ShukPasskey) ShukPasskey.mountManage({ sb, host: el('passkeyCard'), btnClass: 'btn btn-ghost', titleTag: 'h3' })
+    .catch((err)=> console.warn('passkey card failed', err));
+};
 
 /* ---------- ניקוי תשובת OAuth מהכתובת ----------
    ‏supabase-js קורא את ה-#access_token בזמן האתחול; מרגע שה-session בידינו

@@ -8,7 +8,8 @@ const GEOCODE_FUNCTION_URL = SUPABASE_URL + '/functions/v1/geocode-address';
    כל עוד הדגל דלוק אין ניתוב לדשבורד: מי שלחץ/ה על הקישור מקבל/ת קודם מסך "סיסמה חדשה". */
 let passwordRecovery = /[#&]type=recovery\b/.test(window.location.hash);
 const RECOVERY_EXPIRED_MSG = 'קישור איפוס הסיסמה פג תוקף. אפשר לבקש קישור חדש ב"שכחתי סיסמה".';
-const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY,
+  { auth: { experimental: { passkey: true } } });   // docs/passkey-login.md; הקובץ עצמו נטען עצל
 
 /* ‏כותרות הקריאה ל-Edge Function בשם המשתמש/ת המחובר/ת. ‏function ולא const:
    כמו שאר העוזרים בקובץ, כדי שקריאה שקודמת להגדרה בסדר המסמך תעבוד. */
@@ -984,6 +985,16 @@ function showLoginCard(message){
   document.getElementById('authJoinWrap').style.display = (invited || openingAgency) ? 'none' : '';
   phoneSigninPlace(invited, openingAgency);
   resetGoogleButton();
+  crmNeed('passkey').then(()=> window.ShukPasskey && ShukPasskey.mountLogin({
+    sb, google: googleLoginBtn, divider: document.querySelector('#loginCardMain .auth-or'),
+    message: (text)=>{
+      const errEl = document.getElementById('loginError');
+      errEl.style.color = ''; errEl.textContent = text;
+      showResendConfirm(false);
+      if (text) loginHelp();
+    },
+    onSession: (session)=> routeAfterAuth(session),
+  })).catch((err)=> console.warn('passkey login failed', err));
   showScreen('login');
   // ביקור שנשאר על מסך הכניסה עדיין נמדד, אחרי שהטופס כבר על המסך
   armLoginTrackers();
@@ -2110,11 +2121,16 @@ async function renderMfaSection(){
     + '<div class="mfa-block" id="mfaWaBlock" style="border-top:0;margin-top:0;padding-top:4px"></div>'
     + '<div class="mfa-block" id="mfaTotpBlock"></div>'
     + '<div class="mfa-block" id="mfaDevBlock"></div>'
-    + '<div class="mfa-block" id="mfaPhoneLoginBlock"></div>';
+    + '<div class="mfa-block" id="mfaPhoneLoginBlock"></div>'
+    + '<div class="mfa-block" id="mfaPasskeyBlock" hidden></div>';
   renderMfaWaBlock(document.getElementById('mfaWaBlock'), s, fb);
   renderPhoneSigninBlock(document.getElementById('mfaPhoneLoginBlock'), phoneSt, fb);
   renderMfaTotpBlock(document.getElementById('mfaTotpBlock'), s, fb);
   renderMfaDevicesBlock(document.getElementById('mfaDevBlock'), s, fb);
+  // כניסה עם טביעת אצבע (docs/passkey-login.md). היא במקום הסיסמה, לא במקום האימות שלמעלה
+  crmNeed('passkey').then(()=> window.ShukPasskey && ShukPasskey.mountManage({
+    sb, host: document.getElementById('mfaPasskeyBlock'), btnClass: 'btn btn-ghost', titleClass: 'mfa-block-h',
+  })).catch((err)=> console.warn('passkey block failed', err));
 }
 
 /* ---------- "מייל וסיסמה לכניסה" לחשבון שנפתח בוואטסאפ ----------
