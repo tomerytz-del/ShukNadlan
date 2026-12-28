@@ -27,7 +27,7 @@ comment on column public.property_area.auto_rev is
 create or replace function public.property_area_auto_rev_current()
 returns smallint
 language sql
-immutable
+stable  -- לא immutable: תוכנית שמורה הייתה מחזיקה את המספר הישן אחרי שהוא מוחלף
 set search_path = ''
 as $$ select 2::smallint $$;
 
@@ -70,8 +70,14 @@ revoke all on function public.property_area_auto_due(integer) from public, anon,
 grant execute on function public.property_area_auto_due(integer) to service_role;
 
 -- כמו ב-20280620090000, עם auto_rev בכתיבה
+-- p_rev: גרסת הכלל שלפיו **הקוד שקרא** חישב. פונקציית ה-Edge נפרסת בתהליך נפרד מהמיגרציה, ואם
+-- הפריסה מתעכבת הקוד הישן ממשיך לקרוא בלי הפרמטר: הרשימה שלו נשמרת כגרסה 1, מסומנת כמנוסה, וחוזרת
+-- לתור אחרי שלוש שעות. בלי זה היא הייתה מסומנת כגרסה נוכחית ולא מחושבת שוב לעולם.
+-- החתימה הישנה (בלי p_rev) נמחקת, אחרת קריאה בלי הפרמטר דו-משמעית.
+drop function if exists public.property_area_auto_save(uuid, jsonb, double precision, double precision);
+
 create or replace function public.property_area_auto_save(
-  p_property_id uuid, p_pois jsonb, p_lat double precision, p_lng double precision)
+  p_property_id uuid, p_pois jsonb, p_lat double precision, p_lng double precision, p_rev smallint default 1)
 returns text
 language plpgsql
 volatile
@@ -79,6 +85,7 @@ security definer
 set search_path = ''
 as $$
 declare
+  v_rev smallint := least(greatest(coalesce(p_rev, 1), 1), public.property_area_auto_rev_current());
   v_lat double precision;
   v_lng double precision;
   v_auto boolean;
@@ -101,11 +108,12 @@ begin
   v_out := public.property_area_clean_pois(v_lat, v_lng, p_pois);
   v_pub := jsonb_array_length(v_out) > 0;
   insert into public.property_area (property_id, pois, published, updated_at, updated_by, auto, auto_at, auto_lat, auto_lng, auto_tried_at, auto_rev)
-  values (p_property_id, v_out, v_pub, now(), null, true, now(), v_lat, v_lng, null, public.property_area_auto_rev_current())
+  values (p_property_id, v_out, v_pub, now(), null, true, now(), v_lat, v_lng,
+          case when v_rev < public.property_area_auto_rev_current() then now() end, v_rev)
   on conflict (property_id) do update
      set pois = excluded.pois, published = excluded.published, updated_at = excluded.updated_at,
          updated_by = null, auto = true, auto_at = excluded.auto_at,
-         auto_lat = excluded.auto_lat, auto_lng = excluded.auto_lng, auto_tried_at = null, auto_rev = public.property_area_auto_rev_current()
+         auto_lat = excluded.auto_lat, auto_lng = excluded.auto_lng, auto_tried_at = excluded.auto_tried_at, auto_rev = excluded.auto_rev
    where public.property_area.auto;
   -- סוכן/ת ששמר/ה בדיוק עכשיו: התנאי של העדכון לא התקיים ולא נכתב דבר
   if not found then
@@ -115,5 +123,5 @@ begin
 end;
 $$;
 
-revoke all on function public.property_area_auto_save(uuid, jsonb, double precision, double precision) from public, anon, authenticated;
-grant execute on function public.property_area_auto_save(uuid, jsonb, double precision, double precision) to service_role;
+revoke all on function public.property_area_auto_save(uuid, jsonb, double precision, double precision, smallint) from public, anon, authenticated;
+grant execute on function public.property_area_auto_save(uuid, jsonb, double precision, double precision, smallint) to service_role;

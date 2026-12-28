@@ -1,10 +1,10 @@
 // בדיקת הליבה של הבחירה האוטומטית להדמיית הסביבה (supabase/functions/_shared/area-auto.ts).
 // הרצה: node --experimental-strip-types scripts/area_auto_test.ts
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import {
   type Candidate, cityVariants, cleanName, MAX_POIS, moeCandidates, moePlaces, osmCandidates, osmCat, pickPois,
-  readTilePois, tilesAround, tileToLngLat, tileXY, walkMin,
+  readTilePois, tilesAround, tileToLngLat, tileXY, walkMin, RULE_REV,
 } from "../supabase/functions/_shared/area-auto.ts";
 
 const LAT = 32.6107, LNG = 35.295;
@@ -54,6 +54,16 @@ assert.equal(walkMin(715), 12);
   assert.equal(got[1].src, "moe");
 }
 assert.deepEqual(pickPois([], []), [], "אין מועמדים: רשימה ריקה, לא שגיאה");
+
+// --- גרסת הכלל בקוד שווה לגרסה האחרונה שהוגדרה במסד ---
+{
+  const dir = new URL("../supabase/migrations/", import.meta.url);
+  const revs = readdirSync(dir).sort().flatMap((f) => {
+    const m = /function public\.property_area_auto_rev_current\(\)[\s\S]*?select (\d+)::smallint/.exec(readFileSync(new URL(f, dir), "utf8"));
+    return m ? [Number(m[1])] : [];
+  });
+  assert.equal(RULE_REV, revs.at(-1), "RULE_REV ב-area-auto.ts מול property_area_auto_rev_current() במיגרציה האחרונה");
+}
 
 // --- אותו מקום בכמה רשומות של המפה תופס מקום אחד ---
 {
