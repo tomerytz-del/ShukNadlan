@@ -42,6 +42,10 @@
   const keepInPlace = new Set();
   const app = document.getElementById('app');
 
+  const likedItems = ()=> state.items.filter(i => i.reaction === 'liked');
+  const openItems = ()=> state.items.filter(i => !i.reaction);
+  const isUpcoming = m => m.status !== 'declined' && new Date(m.starts_at) > new Date();
+
   /* ---------- רשת ---------- */
   async function call(action, payload){
     const res = await fetch(FN_URL, {
@@ -265,8 +269,8 @@
 
   /* ---------- ציור ---------- */
   function render(){
-    const pending = state.items.filter(i => !i.reaction || (tab === 'pending' && keepInPlace.has(i.id)));
-    const liked = state.items.filter(i => i.reaction === 'liked');
+    const pending = state.items.filter(i => !i.reaction || keepInPlace.has(i.id));
+    const liked = likedItems();
     const a = state.agent;
 
     app.innerHTML = `
@@ -345,8 +349,8 @@
     const n = state.items.length;
     document.getElementById('heroTitle').textContent =
       `${state.client_name}, ${state.agent.name ? 'בחרתי' : 'נבחרו'} בשבילך ${n === 1 ? 'נכס אחד' : n + ' נכסים'}`;
-    document.getElementById('nPending').textContent = state.items.filter(i => !i.reaction).length;
-    document.getElementById('nLiked').textContent = state.items.filter(i => i.reaction === 'liked').length;
+    document.getElementById('nPending').textContent = openItems().length;
+    document.getElementById('nLiked').textContent = likedItems().length;
     renderBar();
   }
 
@@ -355,6 +359,7 @@
      מתחת יש input range אמיתי ומוסתר, למקלדת ולקורא מסך. ההדמיה תמיד מסומנת
      כהדמיה, והנוסח בהשכרה אומר "ריהוט ועיצוב" ולא "שיפוץ": שוכר/ת אינו/ה
      מקבל/ת קיר חדש. */
+  const chevron = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
   const VIZ_TARGETS = { exterior:'החזית והחצר', living_room:'הסלון', kitchen:'המטבח', bedroom:'חדר השינה', business:'הנכס', interior_main:'החלל' };
   const VIZ_STYLES = { modern_clean:'מודרני נקי', mediterranean_white:'ים תיכוני לבן', warm_scandi:'סקנדינבי חמים', modern_luxury:'יוקרה מודרנית' };
   function vizHtml(it){
@@ -371,7 +376,7 @@
         <img class="viz-after" alt="" loading="lazy" draggable="false">
         <input type="range" class="viz-range" min="0" max="100" value="50" aria-label="השוואה בין לפני לאחרי">
         <span class="viz-tag viz-tag-b">לפני</span><span class="viz-tag viz-tag-a">אחרי (הדמיה)</span>
-        <div class="viz-line"><span class="viz-knob"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"/></svg></span></div>
+        <div class="viz-line"><span class="viz-knob">${chevron('m8 7-5 5 5 5M16 7l5 5-5 5')}</span></div>
         <span class="viz-hint" aria-hidden="true">גררו את הקו לצדדים</span>
       </div>
       <div class="viz-seg" role="group" aria-label="מה להציג">
@@ -391,19 +396,20 @@
     const box = root.querySelector('.viz-box');
     const range = root.querySelector('.viz-range');
     const hint = root.querySelector('.viz-hint');
-    let pos = 50;
+    const tagBefore = root.querySelector('.viz-tag-b'), tagAfter = root.querySelector('.viz-tag-a');
+    const segs = [...root.querySelectorAll('[data-viz-to]')];
     let touched = false;
 
     // ‏v = כמה אחוזים מה"אחרי" חשופים, משמאל. זה גם מקום הקו, ולכן הוא נשאר מתחת לאצבע
     const setPos = (v, glide)=>{
-      pos = Math.max(0, Math.min(100, v));
+      const pos = Math.max(0, Math.min(100, v));
       box.classList.toggle('glide', !!glide);
       box.style.setProperty('--pos', (100 - pos) + '%');
       range.value = Math.round(pos);
       range.setAttribute('aria-valuetext', pos <= 0 ? 'לפני' : pos >= 100 ? 'אחרי, הדמיה' : Math.round(pos) + '% הדמיה');
-      root.querySelector('.viz-tag-b').hidden = pos >= 100;
-      root.querySelector('.viz-tag-a').hidden = pos <= 0;
-      root.querySelectorAll('[data-viz-to]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.vizTo) === pos)));
+      tagBefore.hidden = pos >= 100;
+      tagAfter.hidden = pos <= 0;
+      segs.forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.vizTo) === pos)));
     };
     const take = ()=>{ touched = true; vizNudged = true; hint.hidden = true; };
 
@@ -449,7 +455,7 @@
     box.addEventListener('pointercancel', ()=>{ drag = null; });
 
     range.addEventListener('input', ()=>{ take(); setPos(Number(range.value)); });
-    root.querySelectorAll('[data-viz-to]').forEach(b => b.addEventListener('click', ()=>{ take(); setPos(Number(b.dataset.vizTo), true); }));
+    segs.forEach(b => b.addEventListener('click', ()=>{ take(); setPos(Number(b.dataset.vizTo), true); }));
     root.querySelectorAll('[data-viz-tab]').forEach(b => b.addEventListener('click', ()=> show(Number(b.dataset.vizTab))));
     show(0);
     setPos(50);
@@ -473,13 +479,14 @@
     const g = el.querySelector('.gallery');
     const count = el.querySelector('.gal-count');
     const viz = el.querySelector('.gal-viz');
-    if (viz) viz.addEventListener('click', ()=> goTo(el.querySelector('[data-viz]'), 'start'));
+    if (viz) viz.addEventListener('click', ()=> goTo(el.querySelector('[data-viz]')));
     if (!count) return;
     const n = g.children.length;
     const prev = el.querySelector('.gal-prev'), next = el.querySelector('.gal-next');
     // ‏scrollLeft שלילי ב-RTL
     const at = ()=> Math.round(Math.abs(g.scrollLeft) / (g.clientWidth || 1));
-    const draw = ()=>{ const i = at(); count.textContent = (i + 1) + ' / ' + n; prev.disabled = i <= 0; next.disabled = i >= n - 1; };
+    let last = -1;
+    const draw = ()=>{ const i = at(); if (i === last) return; last = i; count.textContent = (i + 1) + ' / ' + n; prev.disabled = i <= 0; next.disabled = i >= n - 1; };
     const go = d => g.scrollTo({ left: -(at() + d) * g.clientWidth, behavior: reducedMotion() ? 'auto' : 'smooth' });
     g.addEventListener('scroll', draw, { passive: true });
     prev.addEventListener('click', ()=> go(-1));
@@ -512,8 +519,8 @@
           ? imgs.map((u, i) => `<img src="${esc(u)}" alt="${esc(shortWhere(it))} - תמונה ${i + 1}" loading="${i ? 'lazy' : 'eager'}">`).join('')
           : '<div class="noimg">תמונות יישלחו בהמשך</div>'}</div>
         ${imgs.length > 1 ? `
-          <button type="button" class="gal-nav gal-prev" aria-label="התמונה הקודמת"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
-          <button type="button" class="gal-nav gal-next" aria-label="התמונה הבאה"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+          <button type="button" class="gal-nav gal-prev" aria-label="התמונה הקודמת">${chevron('m9 5 7 7-7 7')}</button>
+          <button type="button" class="gal-nav gal-next" aria-label="התמונה הבאה">${chevron('m15 5-7 7 7 7')}</button>
           <span class="gal-count"></span>` : ''}
         ${(it.viz || []).length ? '<button type="button" class="gal-viz">✨ לפני ואחרי</button>' : ''}
       </div>
@@ -692,7 +699,7 @@
         </div>
         <div style="text-align:left">
           <span class="st st-${esc(m.status)}">${esc(ST[m.status] || m.status)}</span>
-          ${m.status !== 'declined' && new Date(m.starts_at) > new Date() ? `<div><button type="button" class="more" data-cancel-meet="${esc(m.id)}">ביטול</button></div>` : ''}
+          ${isUpcoming(m) ? `<div><button type="button" class="more" data-cancel-meet="${esc(m.id)}">ביטול</button></div>` : ''}
         </div>
       </div>`).join('') : '<p style="color:var(--ink-soft);margin:0">עוד לא נקבע סיור. אחרי שתסמנו נכסים שאהבתם, אפשר לבחור מועד.</p>'}`;
     meets.querySelectorAll('[data-cancel-meet]').forEach(b => b.addEventListener('click', async ()=>{
@@ -711,12 +718,12 @@
     const intent = tourIntent;
     tourIntent = null;
     if (state.items.some(i => i.reaction === 'liked')){
-      const upcoming = meetings.some(m => m.status !== 'declined' && new Date(m.starts_at) > new Date());
+      const upcoming = meetings.some(isUpcoming);
       // לחיצה על "לתאם סיור" פותחת את הטופס גם כשכבר יש סיור ממתין - הלקוח/ה ביקש/ה במפורש
       if (!upcoming || intent){
         const form = tourForm(intent && intent.itemId);
         body.insertBefore(form, meets);
-        if (intent) requestAnimationFrame(()=> goTo(form.querySelector('[data-days-set]'), 'start'));
+        if (intent) requestAnimationFrame(()=> goTo(form.querySelector('[data-days-set]')));
       } else {
         const more = document.createElement('button');
         more.type = 'button';
@@ -726,7 +733,7 @@
         more.addEventListener('click', ()=>{
           const form = tourForm(null);
           more.replaceWith(form);
-          goTo(form.querySelector('[data-days-set]'), 'start');
+          goTo(form.querySelector('[data-days-set]'));
         });
         body.insertBefore(more, meets);
       }
@@ -747,14 +754,14 @@
     el.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: block || 'start' });
   }
 
-  /* ---------- קביעת סיור ---------- */
-  /* הסרגל התחתון: הצעד הבא של הלקוח/ה. אהב/ה משהו - לתאם סיור; עוד לא - הנכס הבא
+  /* ---------- הסרגל התחתון ---------- */
+  /* הצעד הבא של הלקוח/ה. אהב/ה משהו - לתאם סיור; עוד לא - הנכס הבא
      שלא סומן. בלשונית ההודעות, או כשכבר יש סיור פתוח ואין מה לבחור - קשר בלבד. */
   function renderBar(){
     const next = document.getElementById('barNext');
-    const liked = state.items.filter(i => i.reaction === 'liked').length;
-    const left = state.items.filter(i => !i.reaction).length;
-    const open = (state.meetings || []).some(m => m.status !== 'declined' && new Date(m.starts_at) > new Date());
+    const liked = likedItems().length;
+    const left = openItems().length;
+    const open = (state.meetings || []).some(isUpcoming);
     next.hidden = false;
     if (tab !== 'talk' && liked && !open){
       next.textContent = liked === 1 ? '📅 לתאם סיור' : `📅 לתאם סיור (${liked})`;
@@ -766,12 +773,13 @@
     document.getElementById('bar').hidden = next.hidden && document.getElementById('barChat').hidden;
   }
   function goNextCard(){
-    const open = new Set(state.items.filter(i => !i.reaction).map(i => i.id));
+    const open = new Set(openItems().map(i => i.id));
     const cards = [...document.querySelectorAll('[data-item]')].filter(c => open.has(c.dataset.item));
     // הראשון שמתחת לזה שמוצג עכשיו; אחרי האחרון חוזרים לראשון שלא סומן
-    goTo(cards.find(c => c.getBoundingClientRect().top > 80) || cards[0], 'start');
+    goTo(cards.find(c => c.getBoundingClientRect().top > 80) || cards[0]);
   }
 
+  /* ---------- קביעת סיור ---------- */
   /* ‏Asia/Jerusalem → UTC. הדפדפן של הלקוח/ה לא בהכרח בישראל, והשעה שהוא/היא
      בוחר/ת היא שעה בישראל - כי שם הסיור. */
   function ilToIso(dateStr, hh, mm){
@@ -792,7 +800,7 @@
   }
 
   function tourForm(onlyItemId){
-    const liked = state.items.filter(i => i.reaction === 'liked');
+    const liked = likedItems();
     const sec = document.createElement('section');
     sec.className = 'card tour';
     sec.style.marginBottom = '12px';
@@ -833,7 +841,7 @@
       }).join('');
       daysBox.querySelectorAll('[data-day]').forEach(b => b.addEventListener('click', ()=>{
         day = b.dataset.day; slot = null; drawDays(); drawSlots(); drawSend();
-        goTo(sec.querySelector('[data-slots-set]'), 'start');
+        goTo(sec.querySelector('[data-slots-set]'));
       }));
     }
     // הכפתור אומר מה ייבחר ונשלח, כדי שיהיה ברור שזה הצעד הבא ולא עוד שדה בטופס
@@ -858,7 +866,7 @@
       slotsBox.innerHTML = out.join('');
       slotsBox.querySelectorAll('[data-slot]:not([disabled])').forEach(b => b.addEventListener('click', ()=>{
         slot = b.dataset.slot; drawSlots(); drawSend();
-        goTo(sec.querySelector('[data-send-set]'), 'start');
+        goTo(sec.querySelector('[data-send-set]'));
       }));
       if (!slotsBox.querySelector('[data-slot]:not([disabled])')) slotsBox.innerHTML = '<span style="color:var(--ink-soft);font-size:.88rem">אין שעות פנויות ביום הזה. בחרו יום אחר.</span>';
     }
@@ -869,7 +877,7 @@
     }));
     sendBtn.addEventListener('click', async e => {
       if (!chosen.size) return toast('סמנו לפחות נכס אחד');
-      if (!slot){ goTo(sec.querySelector('[data-days-set]'), 'start'); return toast('בחרו יום ושעה'); }
+      if (!slot){ goTo(sec.querySelector('[data-days-set]')); return toast('בחרו יום ושעה'); }
       e.target.disabled = true;
       try {
         const res = await call('meeting', { item_ids: [...chosen], starts_at: slot, note: sec.querySelector('textarea').value });
