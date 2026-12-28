@@ -50,6 +50,7 @@ import {
   readHold,
   rejectionWhy,
   missingPriceRows,
+  oddPrice,
   writeRowPrices,
   snapshotHeld,
   isEmptyDealOnly,
@@ -347,7 +348,8 @@ function applyPrices(S: Row, parsed: Row[], prices: ReadonlyMap<number, number>,
     const r = parsed.find((x) => x.rowNumber === row);
     const error = !r ? `אין בקובץ שורה ${row}.`
       : done.has(row) ? `שורה ${row} כבר נקלטה. שינוי מחיר בה - update_property.`
-      : r.errorFields.some((f: string) => f !== "price") ? `בשורה ${row} חסר עוד פרט חוץ ממחיר, ולכן היא מושלמת רק בתיקון השורות שעל המסך.` : "";
+      : r.errorFields?.some((f: string) => f !== "price") ? `בשורה ${row} חסר עוד פרט חוץ ממחיר, ולכן היא מושלמת רק בתיקון השורות שעל המסך.`
+      : oddPrice(prices.get(row)!, r.payload?.deal_type) ? `המחיר ${prices.get(row)} ₪ לשורה ${row} לא נראה סביר, כנראה לא נשמע נכון. לשאול שוב מה המחיר. אם הוא נכון - בתיקון השורות שעל המסך.` : "";
     if (error) return { parsed, priced: new Set(), error };
   }
   const priced = new Set(writeRowPrices(S as Parameters<typeof writeRowPrices>[0], parsed, prices));

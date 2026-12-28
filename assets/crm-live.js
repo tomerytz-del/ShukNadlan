@@ -303,7 +303,7 @@
     if (!me.over && !r.ok){ fail(me, r.data && r.data.error); return; }   // בלי לחכות לבדיקת המיקרופון
     const awake = await waking;
     if (me.over){ report(me, 'connect_failed'); return; }
-    if (!awake){ me.mic = 'dead'; report(me, 'connect_failed'); fail(me, 'mic_dead'); return; }
+    if (!awake){ me.mic = 'dead'; report(me, 'connect_failed'); fail(me, micGone(me) === 'muted' ? 'mic_busy' : 'mic_dead'); return; }
 
     me.limit = r.data.limit_seconds;
     const resumed = r.data.resumed === true;
@@ -513,7 +513,22 @@
     } finally { me.probing = false; }
     if (again && raw) gated(me);   // הגולמי שומע והמסונן אפס: זה הסינון
     const last = noteMic(me, 'again', 1200);
-    return raw !== false || await last !== false;   // הגולמי חי: לא מחכים לבדיקה השלישית
+    if (raw !== false || await last !== false) return true;   // הגולמי חי: לא מחכים לבדיקה השלישית
+    return !again && lateMic(me);
+  }
+  /* באייפון מערכת ההפעלה יכולה להשתיק מיקרופון שזה עתה נפתח (muted), והוא חוזר אחרי כמה שניות: 28.12.2026,
+     ניסיון שנכשל ואחד שהצליח 38 שניות אחריו. שני ניסיונות נוספים לפני שמוצגת שגיאה. */
+  async function lateMic(me){
+    for (const name of ['late', 'late2']){
+      if (me.over) return false;
+      say('המיקרופון מתעורר', 'עוד כמה שניות, לא צריך ללחוץ שוב');
+      for (const end = Date.now() + 2500; Date.now() < end && !me.over && micGone(me) === 'muted';) await wait(100);
+      if (me.over) return false;
+      if (me.meter) me.meter.ctx.resume().catch(() => {});
+      if (micGone(me) || !await micAlive(me, 400)) await reopenMic(me, SPEECH);
+      if (await noteMic(me, name, 1200) !== false) return true;
+    }
+    return false;
   }
   /* סינון הרעשים של הטלפון נותן אפסים מוחלטים בכל שתיקה (26.12.2026: שלוש פעמים בשיחה אחת). מיקרופון
      כזה חוזר לבד, והפתיחה מחדש היא שהשאירה אותה 4 שניות בלי לשמוע. מזוהה אחרי שתי שתיקות קצרות שנגמרו מעצמן. */
@@ -586,6 +601,7 @@
   const FAIL = {
     mic_denied: ['אין גישה למיקרופון', 'צריך לאשר את המיקרופון בהגדרות האתר בדפדפן, ואז לנסות שוב.', 'ניסיון חוזר'],
     mic_dead: ['המיקרופון לא מעביר קול', 'הוא פתוח, אבל הטלפון או המחשב שולחים שקט. כדאי לנסות שוב, ואם זה חוזר - לסגור את הדפדפן ולפתוח מחדש.', 'ניסיון חוזר'],
+    mic_busy: ['המיקרופון תפוס', 'כנראה שיחה או אפליקציה אחרת משתמשת בו. כדאי לסגור אותה ולנסות שוב.', 'ניסיון חוזר'],
     live_day_cap: ['הדקות להיום נוצלו', 'אפשר להמשיך עם גבריאלה בוואטסאפ. הדקות מתחדשות בחצות.'],
     live_global_cap: ['השיחות החיות עמוסות היום', 'גבריאלה זמינה כרגיל בוואטסאפ.'],
     live_off: ['השיחה לא זמינה כרגע', 'גבריאלה זמינה בוואטסאפ.'],

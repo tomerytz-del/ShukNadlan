@@ -104,6 +104,11 @@ export function rowPrices(raw: unknown): Map<number, number> {
   return new Map(list.map((x) => [Number(x?.row), Number(x?.price)] as const).filter(([row, price]) => Number.isInteger(row) && price > 0));
 }
 
+/** מחיר שכנראה תומלל לא נכון. במכירה, מתחת ל-100 הליבה קוראת כמיליונים (salePriceFromMillions), ולכן הוא תקין. */
+export function oddPrice(price: number, deal: unknown): boolean {
+  return deal === "rent" ? price < 200 || price > 300_000 : price >= 100 && price < 20_000;
+}
+
 /**
  * כותב את המחירים בקובץ השמור, ולא רק לקליטה הזו: תיקון השורות ב-CRM קורא אותו, ובלי זה השורה הייתה נשארת שם
  * "בלי מחיר" ונקלטת שוב. רק בשורה שחסר בה מחיר בלבד, או שכבר תקינה.

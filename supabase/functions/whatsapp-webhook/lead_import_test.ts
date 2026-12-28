@@ -1,5 +1,5 @@
 // deno test --no-lock supabase/functions/whatsapp-webhook/lead_import_test.ts
-import { missingPriceRows, rowPrices, writeRowPrices } from "./property-import-deal.ts";
+import { missingPriceRows, oddPrice, rowPrices, writeRowPrices } from "./property-import-deal.ts";
 import { assertEquals } from "jsr:@std/assert@1";
 import {
   applyAnswer,
@@ -285,4 +285,6 @@ Deno.test("שיחה חיה: מחיר שנאמר נכתב בשורה המקורי
   const S = { headers: ["כתובת"], rows: [["א"], ["ב"]], mapping: { price: -1 } };
   assertEquals(writeRowPrices(S, parsed, rowPrices([{ row: 2, price: 4200 }, { row: 3, price: 5 }, { row: 4, price: 0 }])), [2]);
   assertEquals([S.headers, S.rows], [["כתובת", "מחיר"], [["א", 4200], ["ב"]]]);
+  assertEquals([[2, "sale"], [1450, "sale"], [60_000, "sale"], [1_450_000, "sale"], [4, "rent"], [4200, "rent"], [4_200_000, "rent"]].map(([p, d]) => oddPrice(p as number, d)),
+    [false, true, false, false, true, false, true]);
 });
