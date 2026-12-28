@@ -106,7 +106,7 @@ export function rowPrices(raw: unknown): Map<number, number> {
 
 /** מחיר שכנראה תומלל לא נכון. מקבל אותו אחרי salePriceFromMillions של הליבה; 10,000 במכירה הוא הסף של האזהרה שם. */
 export function oddPrice(price: number, deal: unknown): boolean {
-  return deal === "rent" ? price < 200 || price > 300_000 : price < 10_000;
+  return deal === "rent" ? price < 200 || price > 300_000 : price < 10_000 || price > 500_000_000;
 }
 
 /**
