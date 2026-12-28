@@ -76,6 +76,18 @@ body.a3-inline .a3-close{display:none}
 body.a3-inline .a3-lab .card{font-size:12px;padding:3px 8px;border-radius:10px}
 body.a3-inline .a3-lab .card small{font-size:10.5px}
 body.a3-inline .a3-lab.site .card{font-size:13.5px}
+/* סיכות במסגרת: עיגול עם סמל הקטגוריה על הנקודה. הנבחרת חוזרת להיות תווית רגילה עם כרטיס */
+body.a3-inline .a3-lab.site{z-index:2}
+.a3-lab.sel{z-index:3}
+.a3-lab.pinm .dot{pointer-events:auto;cursor:pointer;position:relative}
+.a3-lab.pinm.sel .dot{font-size:0}
+.a3-lab.pinm:not(.sel){transform:translate(-50%,-50%);display:block}
+.a3-lab.pinm:not(.sel) .card,.a3-lab.pinm:not(.sel) .stem{display:none}
+.a3-lab.pinm:not(.sel) .dot{width:30px;height:30px;margin:0;border:2.5px solid var(--c);background:#fffdf7;box-shadow:0 2px 5px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;font-size:15px;line-height:1}
+.a3-lab.pinm:not(.sel) .dot::after{content:"";position:absolute;inset:-8px}
+/* width:max-content - בלי זה רוחב הכרטיס נגזר מהמרחק לקצה הימני, וסיכה בצד נהיית טור של מילה בשורה */
+.a3-lab.pinm.sel .card{font-size:13px;white-space:normal;width:max-content;max-width:210px}
+body.a3-inline .a3-credit{background:rgba(255,253,247,.85);padding:1px 6px;border-radius:6px;color:var(--ink)}
 /* העורך: לוח בצד במחשב, מגירה תחתונה בטלפון */
 .a3-edit{position:fixed;top:0;bottom:0;left:0;width:340px;background:#fffdf7;border-right:1px solid #ddd3c0;display:flex;flex-direction:column;box-shadow:4px 0 18px rgba(0,0,0,.08)}
 .a3-edit[hidden]{display:none}
