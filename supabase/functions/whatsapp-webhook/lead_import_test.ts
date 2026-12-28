@@ -1,4 +1,5 @@
 // deno test --no-lock supabase/functions/whatsapp-webhook/lead_import_test.ts
+import { missingPriceRows, rowPrices, writeRowPrices } from "./property-import-deal.ts";
 import { assertEquals } from "jsr:@std/assert@1";
 import {
   applyAnswer,
@@ -271,4 +272,17 @@ Deno.test("שיחה חיה: קליטה שנקטעה באמצע ממשיכה, ו�
 
   const free = clientPayload({ full_name: "א", phone: "0501111111", notes: "ת.ז. 123456782, גם 12345678-2. תקציב 1500000, 050-1112233" } as never, ["שם"], ["א"]);
   assertEquals(String(free.notes), "יובא מקובץ.\nת.ז. [מספר זהות הוסר], גם [מספר זהות הוסר]. תקציב 1500000, 050-1112233");
+});
+
+Deno.test("שיחה חיה: מחיר שנאמר נכתב בשורה המקורית, ורק כשחסר בה מחיר בלבד", () => {
+  const payload = { property_type: "דירה", deal_type: "rent", street: "הרצל] [", house_number: "902", city: "עפולה" };
+  const parsed = [
+    { rowNumber: 2, errorFields: ["price"], payload },
+    { rowNumber: 3, errorFields: ["price", "city"], payload },
+  ];
+  const lines = missingPriceRows(parsed);
+  assertEquals([lines.length, lines[0].startsWith("שורה 2: דירה, להשכרה, הרצל"), /[[\]]/.test(lines[0])], [1, true, false]);
+  const S = { headers: ["כתובת"], rows: [["א"], ["ב"]], mapping: { price: -1 } };
+  assertEquals(writeRowPrices(S, parsed, rowPrices([{ row: 2, price: 4200 }, { row: 3, price: 5 }, { row: 4, price: 0 }])), [2]);
+  assertEquals([S.headers, S.rows], [["כתובת", "מחיר"], [["א", 4200], ["ב"]]]);
 });

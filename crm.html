@@ -6269,8 +6269,15 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   #lvTime:not(:empty)+#lvSub:not(:empty)::before{content:"· "}
   #lvTime.is-last{color:#9A5B00;font-weight:700}
   .lv-card .lv-wave i{transition:transform .08s linear}
-  .lv-card:is([data-state=connecting],[data-state=paused]) .lv-wave,.lv-card[data-state=over] .lv-wave{filter:grayscale(1);opacity:.45}
+  .lv-card[data-state=paused] .lv-wave,.lv-card[data-state=over] .lv-wave{filter:grayscale(1);opacity:.45}
   [data-state=thinking] .lv-wave{animation:lvThink 1.4s ease-in-out infinite}
+  /* מתחברת: הגל רץ מצד לצד, כדי שלא ייראה קפוא */
+  [data-state=connecting] .lv-wave i{height:100%;animation:lvDial 1.1s ease-in-out infinite}
+  [data-state=connecting] .lv-wave i:nth-child(2){animation-delay:.14s}
+  [data-state=connecting] .lv-wave i:nth-child(3){animation-delay:.28s}
+  [data-state=connecting] .lv-wave i:nth-child(4){animation-delay:.42s}
+  [data-state=connecting] .lv-wave i:nth-child(5){animation-delay:.56s}
+  @keyframes lvDial{0%,70%,100%{transform:scaleY(.22)}35%{transform:scaleY(1)}}
   @keyframes lvThink{50%{opacity:.45;transform:scale(.94)}}
   .lv-mute,.lv-end{flex-shrink:0;min-height:48px;border-radius:999px;font:inherit;font-weight:800;cursor:pointer}
   .lv-mute{display:grid;place-items:center;width:48px;padding:0;border:1px solid #D5DBE6;background:#fff;color:#0E1A33}
@@ -6306,9 +6313,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   @media(max-width:1023.98px){.lv-float .cf-footer{position:static}}   /* השמירה בסוף הטופס, ולא מתחת לכרטיס */
   /* טופס הנכס בנייד מכסה את כל המסך: השיחה היא פס מעליו, אחרת המיקרופון פתוח בלי "סיום" */
   @media(max-width:1023px){
-    html.pf-sheet-open:not(.lv-full) body>.lv-card{z-index:251;inset:0 0 auto;border-width:0 0 1px;border-radius:0;box-shadow:none;padding-top:var(--sa-top,0px)}
-    html.pf-sheet-open:not(.lv-full) body>.lv-card :is(.lv-box,.lv-plus,.lv-note,#lvAdd){display:none}
-    html.pf-sheet-open:not(.lv-full) body>.lv-card:not([data-state=over]) .lv-row{height:64px;overflow:hidden}
+    html:is(.pf-sheet-open,:has(#fxDialog[open])):not(.lv-full) body>.lv-card{z-index:251;inset:0 0 auto;border-width:0 0 1px;border-radius:0;box-shadow:none;padding-top:var(--sa-top,0px)}
+    html:is(.pf-sheet-open,:has(#fxDialog[open])):not(.lv-full) body>.lv-card :is(.lv-box,.lv-plus,.lv-note,#lvAdd){display:none}
+    html:is(.pf-sheet-open,:has(#fxDialog[open])):not(.lv-full) body>.lv-card:not([data-state=over]) .lv-row{height:64px;overflow:hidden}
     html.pf-sheet-open.lv-float #addPropertyForm{top:calc(65px + var(--sa-top,0px));padding-top:0}
   }
   @media(min-width:1024px){
@@ -6347,7 +6354,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .lv-full .lv-plus{grid-area:plus}
   .lv-full #lvMute{grid-area:mute}
   .lv-full .lv-end{grid-area:end}
-  @media(prefers-reduced-motion:reduce){.hm-live:active{transform:none}[data-state=thinking] .lv-wave{animation:none}}
+  @media(prefers-reduced-motion:reduce){.hm-live:active{transform:none}[data-state=thinking] .lv-wave,[data-state=connecting] .lv-wave i{animation:none}}
   /* ---------- התפריט בתצוגת הסוכן/ת ----------
      הקבוצות היומיות פתוחות, ולכן הכותרת היא תווית שקטה ולא פס נייבי, ורק
      המסך הפתוח צבוע. קבוצה סגורה מציגה מתחתיה את שמות המסכים (‏.menu-gsum).
@@ -7967,6 +7974,13 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .fx-row label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--nv-muted)}
   .fx-row label.is-missing{font-weight:700;color:var(--nv-ink)}
   .fx-row label.is-missing .wn-input{border-color:#B45309}
+  #fxDialog[open]:not(:modal){position:fixed;z-index:240;inset:0;margin:auto;height:fit-content}
+  html:has(#fxDialog[open]:not(:modal)) body::after{content:"";position:fixed;inset:0;z-index:239;background:rgba(14,26,51,.45)}   /* ‏::backdrop קיים רק בחלון מודאלי */
+  html:has(#fxDialog[open]):not(.lv-full) body>.lv-card{z-index:251}
+  @media(min-width:1024px){#fxDialog[open]:not(:modal){margin-inline:24px auto}}   /* כרטיס השיחה בפינה השנייה */
+  /* השיחה הסתיימה: הכפתורים של הסיום כיסו את "סגירה" של החלון */
+  @media(max-width:1023px){html:has(#fxDialog[open]) body>.lv-card #lvActs{display:none!important}html:has(#fxDialog[open]):not(.lv-full) body>.lv-card .lv-row{height:64px;overflow:hidden}}
+  @media(max-width:1023px){#fxDialog[open]:not(:modal){top:calc(73px + var(--sa-top,0px));max-height:calc(100dvh - 85px - var(--sa-top,0px))}}
   .fx-skip{display:inline-flex;flex-direction:row!important;align-items:center;min-height:44px;font-weight:400}
   .wn-input{width:100%;min-height:44px;border:1px solid var(--nv-chip-line);border-radius:12px;padding:10px 12px;
     font:inherit;font-size:16px;color:var(--nv-ink);background:#fff}

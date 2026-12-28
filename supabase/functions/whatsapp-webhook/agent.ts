@@ -208,7 +208,7 @@ import {
   type OutboxItem,
 } from "./lookup_turn.ts";
 import { agendaCut, SCREEN_CARDS } from "./agenda-cut.ts";
-import { changedList, CHECKED_BEFORE_YES, CONFIRM_ACTION_TOOL, confirmedInput, confirmedOutbox, type LiveFiles, type LiveWrites, outboxCards, savedCards, savesSomething } from "./live-actions.ts";
+import { changedList, CHECKED_BEFORE_YES, CONFIRM_ACTION_TOOL, confirmedInput, confirmedOutbox, type LiveFiles, type LiveWrites, outboxCards, rowsToFix, savedCards, savesSomething } from "./live-actions.ts";
 import { agendaCards, allClientsCard, clientCard, type LiveScreen, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard, type ScreenCard, totalsIn } from "./live-screen.ts";
 export type { OutboxItem };
 import { PLANNING_BUTTON_LABEL, planningLinkUrl } from "./planning-button.ts";
@@ -283,6 +283,7 @@ import {
 } from "../_shared/google-calendar.ts";
 import { background } from "../_shared/background.ts";
 import { checkImportJob, runImportJob } from "./property-import.ts";
+import { rowPrices } from "./property-import-deal.ts";
 import { COMMERCIAL_PTYPES, RESIDENTIAL_PTYPES } from "./ptypes.ts";
 import { findStaged, notifyAgent, type RunResult, runExternalUpload } from "../_shared/external-agreement-run.ts";
 import { answerLeadImport, checkLeadImport, runLeadImport } from "./lead-import.ts";
@@ -759,6 +760,11 @@ const TOOLS: Anthropic.Tool[] = [
             "להשמיט רק כשאין בקובץ ניחושים.",
         },
         empty_deal: { type: "string", enum: ["sale", "rent"], description: "רק בשיחה חיה: הסוכן/ת אמר/ה שכל השורות בלי סוג עסקה הן למכירה, או כולן להשכרה." },
+        row_prices: {
+          type: "array",
+          items: { type: "object", properties: { row: { type: "integer" }, price: { type: "number" } }, required: ["row", "price"] },
+          description: "רק בשיחה חיה: מחיר בשקלים שנאמר לשורה שחסר בה רק מחיר (מספר השורה מהבלוק). גם אחרי שהקובץ נקלט, והשורה נכנסת עם כל פרטיה.",
+        },
       },
       required: ["job_id"],
     },
@@ -3662,26 +3668,39 @@ async function toolImportPropertiesFile(ctx: ToolContext, input: Record<string, 
   const jobId = String(input.job_id || "").trim();
   if (!/^[0-9a-f-]{36}$/i.test(jobId)) return { ok: false, error: "חסר job_id תקין מהבלוק [ייבוא נכסים]." };
   const accept = Array.isArray(input.accept_guesses) ? input.accept_guesses.map(String) : undefined;
-  if (ctx.dryRun) return await checkImportJob(ctx.supabase, ctx.agent.id, jobId, accept);
+  const prices = rowPrices(ctx.screen && input.row_prices);
+  if (ctx.dryRun) return await checkImportJob(ctx.supabase, ctx.agent, jobId, accept, prices);
   const run = (action?: Parameters<typeof runImportJob>[5]) => runImportJob(ctx.supabase, ctx.agent, jobId,
-    (city, street, house) => geocodeForProperty(ctx, city, street, house), accept, action);
+    (city, street, house) => geocodeForProperty(ctx, city, street, house), accept, action, prices);
   if (ctx.screen) {
     const deal = input.empty_deal === "sale" || input.empty_deal === "rent" ? input.empty_deal : null;
     return await liveImport(ctx, "property_import_jobs", jobId, async () => {
       let res = await run();
-      if (res.needs_deal && deal) res = await run({ type: "all", deal });
+      if (res.needs_deal && deal) {
+        prices.clear();   // נכנסו בקריאה הראשונה
+        res = await run({ type: "all", deal });
+      }
       if (!res.ok) return { result: res };
       const open = res.needs_deal ? Number(res.waiting) : 0;
+      const noPrice = (res.missing_price as string[] | undefined) || [];
       return {
         result: { ...res, ask_body: undefined, buttons: undefined, note: "למסור במשפט אחד כמה נקלטו וכמה לא, בלי כתובות." +
-          (open ? ` ${open} שורות בלי סוג עסקה מחכות: כולן למכירה או כולן להשכרה - שוב הכלי עם empty_deal. מעורב - בתיקון שבמסך.` : "") },
-        note: open ? `[ייבוא נכסים] הקובץ נקלט, וב-${open} שורות עוד חסר סוג עסקה (job_id: ${jobId}). נאמר עכשיו "כולן למכירה" או "להשכרה" - import_properties_file עם empty_deal. לא להזכיר בלי שביקשו.` : null,
+          (open ? ` ${open} שורות בלי סוג עסקה מחכות: כולן למכירה או כולן להשכרה - שוב הכלי עם empty_deal. מעורב - בתיקון שבמסך.` : "") +
+          (res.added_now != null ? ` עכשיו נכנסו ${res.added_now}: לומר רק את זה, ו-inserted הוא הסך הכול.` : "") +
+          (noPrice.length ? " ב-missing_price חסר רק מחיר: להציע שיאמרו אותו עכשיו, ולא לשאול שום פרט אחר." : "") },
+        note: open || noPrice.length
+          ? [
+            `[ייבוא נכסים] הקובץ נקלט (job_id: ${jobId}). לא להזכיר בלי שביקשו. מה שנאמר עכשיו עובר ב-import_properties_file:`,
+            ...(open ? [`ב-${open} שורות חסר סוג עסקה: "כולן למכירה" או "להשכרה" - empty_deal.`] : []),
+            ...(noPrice.length ? [`חסר רק מחיר - row_prices: ${noPrice.join("; ")}.`] : []),
+          ].join("\n")
+          : null,
         label: open || res.open_fix ? "תיקון שורות מהקובץ" : "הנכסים שלי",
         path: `/crm?goto=accProperties${open || res.open_fix ? `&import=${jobId}` : ""}`,
       };
     });
   }
-  const res = await run();
+  const { missing_price: _live, ...res } = await run();
   if (!res.ok) return res;
   if (res.needs_deal) {
     const buttons = res.send_buttons && Array.isArray(res.buttons) ? res.buttons : [];
@@ -11073,10 +11092,11 @@ async function toolImportLeadsFile(ctx: ToolContext, input: Record<string, unkno
       return {
         result: { ...res, note: "למסור במשפט אחד כמה נכנסו, וכמה כבר היו או נכשלו אם יש." +
           (clients ? ' הלקוחות נכנסו בסטטוס "בהמתנה", עד שמשלימים מה הם מחפשים.' : "") +
-          (wait ? ` ${wait} שורות עם פרט חסר מחכות בכרטיס שעל המסך. לא לשאול עליהן אחת-אחת.` : "") },
+          (wait ? ` ${wait === 1 ? "שורה אחת עם פרט חסר מחכה" : `${wait} שורות עם פרט חסר מחכות`} להשלמה על המסך. לומר זאת, ולא לשאול עליהן אחת-אחת.` : "") },
         note: null,
-        label: wait ? (wait === 1 ? "שורה אחת להשלמה" : `${wait} שורות להשלמה`) : clients ? "הלקוחות מהקובץ" : "הלידים שלי",
-        path: `/crm?goto=${clients ? "accClients" : "accLeads"}${wait ? `&import=${jobId}` : clients ? "&focus=paused" : ""}`,
+        label: clients ? "הלקוחות מהקובץ" : "הלידים שלי",
+        path: `/crm?goto=${clients ? "accClients&focus=paused" : "accLeads"}`,
+        ...rowsToFix(input, res),
       };
     });
   }

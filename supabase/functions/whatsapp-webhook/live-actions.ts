@@ -81,6 +81,14 @@ export const LIVE_READS = [
 export const changedList = (tool: string, input?: Record<string, unknown> | null): string =>
   tool === "import_leads_file" && input?.save_as === "clients" ? "clients" : WRITES[tool] || "";
 
+/** שורות אנשים מקובץ שחסר בהן פרט: הכרטיס שלהן, שנפתח לבד בשיחה (28.12.2026: הכרטיס הקטן לא נראה). */
+export function rowsToFix(input: Record<string, unknown>, result: Record<string, unknown>): { label: string; path: string } | null {
+  const wait = Number(result.pending) || 0;
+  return wait
+    ? { label: wait === 1 ? "שורה אחת להשלמה" : `${wait} שורות להשלמה`, path: `/crm?goto=${input.save_as === "clients" ? "accClients" : "accLeads"}&import=${String(input.job_id).trim()}` }
+    : null;
+}
+
 /** בוואטסאפ הם שואלים בכפתור תשובה. כאן ה"כן" כבר נאמר, ושאלת החברה היזמית נשארת לוואטסאפ. */
 const ASKS_BY_BUTTON: ReadonlySet<string> = new Set(["create_property", "update_property", "set_property_status"]);
 

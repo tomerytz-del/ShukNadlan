@@ -22,7 +22,7 @@ import { AGENT_TYPED_KINDS, scanInjection, typedGuard } from "../_shared/injecti
 import { timingSafeEqual } from "../_shared/meta-leads.ts";
 import { paidSubscriptionOk } from "../_shared/paid-tier.ts";
 import { formCard, type LiveScreen, type ScreenCard } from "../whatsapp-webhook/live-screen.ts";
-import { alreadyDone, isAssent, isCancel, LIVE_READS, LIVE_WRITES, type LiveFiles, type LiveWrites, requestAfterYes, sameInput } from "../whatsapp-webhook/live-actions.ts";
+import { rowsToFix, alreadyDone, isAssent, isCancel, LIVE_READS, LIVE_WRITES, type LiveFiles, type LiveWrites, requestAfterYes, sameInput } from "../whatsapp-webhook/live-actions.ts";
 import { actionsNote, asManyAsSaid, filesNote, knownNote, type LiveAction, type LiveContext, type LiveItem, liveItems, openQuestion, pickCards, resumeNote, said } from "./items.ts";
 import { MAX_SENTENCES, chunk, fillerReply, forVoice, lastMinute, type LiveMessage, recapOf, RESUME_TEXT, SentenceBuffer, SpokenLimit, splitMessages } from "./speech.ts";
 
@@ -238,6 +238,10 @@ Deno.serve(async (req: Request) => {
       EdgeRuntime.waitUntil(work.catch(() => {}));
       const results = await work;
       if (results.some((r) => r.tool === "ask_mentor")) limit.allow(6);
+      // כאן ולא ב-runAll: גם תור מקביל שקיבל את התוצאה מהמסד צריך לפתוח
+      const order = rows[0].mine ? rows : [...rows].sort((a, b) => a.id - b.id);   // הסדר של resultsOf
+      const fix = results.map((r, i) => r.tool === "import_leads_file" ? rowsToFix(order[i].input, r.result) : null).find(Boolean);
+      if (fix) turn.open = { title: fix.label, label: "לפתיחה", url: `${SITE}${fix.path}` };
       // נכס נשמר כטיוטה. שאלת הפרסום מוכנה כאן, אחרת ה"כן" הבא לא היה מוצא מה לפרסם
       const draft = results.find((r) => r.tool === "create_property" && r.result.ok && r.result.needs_confirmation);
       if (draft && more) {
