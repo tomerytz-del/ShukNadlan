@@ -1651,6 +1651,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .dup-meta{font-size:.79rem;color:var(--ink-soft);line-height:1.6;margin-top:3px}
   .dup-note{font-size:.82rem;color:var(--ink-soft);line-height:1.6;margin:0}
   .dup-actions{flex-direction:column}
+  .dup-actions .btn{white-space:normal}
+  .dup-actions .btn[hidden]{display:none}   /* .btn קובע display ודורס את hidden */
   .dup-actions .dup-cancel{color:var(--ink-soft)}
   .pm-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
   .pm-actions .btn{flex:1}
@@ -13231,7 +13233,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <div class="pm-title" id="ohModalTitle">🏷 הכנסת הנכס ליריד הבתים הפתוחים</div>
     <p class="dup-note" id="ohModalName"></p>
     <p class="dup-note">בתקופה שתגדירו הנכס יוצג בדף היריד, יסומן בסימן משלו על המפה, ויוצע לקונים <b>ללא עמלת תיווך</b>. בתום התקופה הוא יוצא מהיריד לבד והמודעה נשארת כרגיל.</p>
-    <div class="field-row" style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+    <div class="field-row" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9.8rem),1fr));gap:10px">
       <div class="field"><label for="ohModalStart">תחילת התקופה</label><input type="date" id="ohModalStart"></div>
       <div class="field"><label for="ohModalEnd">סוף התקופה (כולל)</label><input type="date" id="ohModalEnd"></div>
     </div>
