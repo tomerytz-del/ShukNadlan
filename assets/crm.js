@@ -16044,6 +16044,10 @@ let videoSlot = null;
 // מה-Storage אחרי שמירה שהחליפה או הסירה אותו — ורק אז: מחיקה כבר בלחיצה על
 // ✕ הייתה מוחקת את הסרטון גם כשהעריכה מבוטלת באמצע.
 let videoOriginalUrl = null;
+// הכתובת שיש כרגע במסד. נבדלת מהקודמת אחרי שמירה שנכשלה באמצע: העדכון הראשון כבר כתב
+let videoDbUrl = null;
+// משהו בטופס העריכה שונה מאז שנפתח (renderVideoAi: ההפקה קוראת רק את מה ששמור)
+let propFormDirty = false;
 
 function videoStoragePath(url){
   const marker = '/storage/v1/object/public/' + VIDEOS_BUCKET + '/';
@@ -16063,6 +16067,7 @@ function renderVideoPreview(){
   document.getElementById('npVideoUrlHint').textContent = videoSlot
     ? 'להזנת קישור חיצוני יש להסיר קודם את הסרטון שהועלה (✕ על התצוגה המקדימה)'
     : 'יוטיוב, וימאו או צילומי רחפן - כתובת מלאה שמתחילה ב-https';
+  renderVideoAi();
   if (!videoSlot) return;
 
   const el = document.createElement('div');
@@ -16081,6 +16086,51 @@ function renderVideoPreview(){
   wrap.appendChild(el);
 }
 
+/* "אין לך סרטון?" - אותה הפקה של כרטיס הנכס (produceMarketingVideo), במקום שבו מחפשים סרטון.
+   מוצג רק כשאין קובץ ואין קישור, ורק בנכס של הסוכן/ת. השורה נושאת pc-chip ו-badge, ולכן
+   האפליקציה מסתירה אותה כשהיא בתשלום. הזכאות והחיוב נבדקים במסד, ב-start_property_video_job. */
+function renderVideoAi(){
+  const box = document.getElementById('npVideoAi');
+  const row = editingPropertyId ? propRowById(editingPropertyId) : null;
+  box.innerHTML = '';
+  box.hidden = !currentAgent || !!videoSlot || !!document.getElementById('npVideoUrl').value.trim()
+    || (!!row && !!row.agent_id && row.agent_id !== currentAgent.id);
+  if (box.hidden) return;
+  const base = { label:'אין לך סרטון? ניצור אחד מהתמונות', icon:'film' };
+  if (currentAgent.tier !== 'mid' && currentAgent.tier !== 'premium'){
+    addGroupAction(box, { ...base, desc:'זמין במסלולים PROFESSIONAL ו-Elite. לפרטים ולשדרוג', href: pricingUrl(currentAgent), blank:true });
+    return;
+  }
+  const mid = currentAgent.tier === 'mid';
+  addGroupAction(box, {
+    ...base, desc:'רילס של כ-18 שניות עם קריינות והפרטים שלך',
+    badge: mid ? shekel(priceOf('property_video_price_mid', 25)) : 'כלול', badgeFree: !mid,
+    onClick: btn => {
+      const why = videoAiBlocker();
+      if (why){ showToast(why); return; }
+      produceMarketingVideo(propRowById(editingPropertyId), btn, currentAgent.id);
+    },
+  });
+}
+
+// ההפקה קוראת את הנכס מהמסד, ולכן רק נכס שבאוויר ורק תמונות שכבר נשמרו
+function videoAiBlocker(){
+  const row = editingPropertyId ? propRowById(editingPropertyId) : null;
+  if (videoBusy) return 'סרטון מהמכשיר עוד בעיבוד. אפשר לבטל אותו או להמתין.';
+  if (!row) return 'קודם שומרים את הנכס עם התמונות, ואז אפשר ליצור סרטון מכרטיס הנכס או מהעריכה.';
+  if (row.status !== 'active') return 'אפשר ליצור סרטון רק לנכס שמפורסם באתר.';
+  if (row.video_url) return 'הסרת הסרטון עוד לא נשמרה. שמרו את הנכס, ואז אפשר ליצור סרטון חדש.';
+  if (JSON.stringify(imageSlots.map(s => s.blob ? null : s.url)) !== JSON.stringify(row.images || []))
+    return 'יש שינוי בתמונות שעוד לא נשמר. שמרו את הנכס, ואז אפשר ליצור ממנו סרטון.';
+  if (propFormDirty) return 'יש שינויים בנכס שעוד לא נשמרו, והסרטון נבנה מהפרטים השמורים. שמרו, ואז אפשר ליצור אותו.';
+  if (imageSlots.length < 2) return 'צריך לפחות 2 תמונות בנכס כדי ליצור סרטון.';
+  return '';
+}
+document.getElementById('npVideoUrl').addEventListener('input', renderVideoAi);
+for (const ev of ['input', 'change']) document.getElementById('addPropertyForm').addEventListener(ev, e => {
+  if (e.target.id !== 'npVideoUrl' && e.target.id !== 'npVideoFile') propFormDirty = true;
+});
+
 function removeVideo(){
   if (videoSlot?.previewUrl) URL.revokeObjectURL(videoSlot.previewUrl);
   videoSlot = null;
@@ -16094,7 +16144,7 @@ function resetVideoState(){
   if (videoBusy?.abort?.onCancel) videoBusy.abort.onCancel();
   if (videoSlot?.previewUrl) URL.revokeObjectURL(videoSlot.previewUrl);
   videoSlot = null;
-  videoOriginalUrl = null;
+  videoOriginalUrl = videoDbUrl = null;
   document.getElementById('npVideoFile').value = '';
   document.getElementById('npVideoUrl').value = '';
   renderVideoPreview();
@@ -16190,7 +16240,7 @@ function cleanupReplacedVideo(finalUrl){
     const path = videoStoragePath(videoOriginalUrl);
     if (path) sb.storage.from(VIDEOS_BUCKET).remove([path]).catch(()=>{});
   }
-  videoOriginalUrl = finalUrl || null;
+  videoOriginalUrl = videoDbUrl = finalUrl || null;
 }
 
 /* ==========================================================================
@@ -17691,6 +17741,10 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
   let signExclusivityAfterSave = false;
   const ownerName = document.getElementById('npOwnerName').value.trim();
   const ownerPhone = document.getElementById('npOwnerPhone').value.trim();
+  /* סרטון שלא נגעו בו אינו נכתב: הפקה שהסתיימה בזמן שהטופס פתוח כבר שמרה סרטון, וערך ישן
+     מהטופס היה מוחק אותו */
+  const videoUntouched = u => !!editingPropertyId && (u || null) === videoDbUrl;
+  if (videoUntouched(videoUrl)) delete payload.video_url;
   if (editingPropertyId){
     /* ‏.select('id'): ‏RLS שחוסם מחזיר 0 שורות ולא שגיאה, והטופס היה אומר
        "נשמר" על כלום - למשל מנהל/ת שעורך/ת נכס של סוכן/ת לפני שההרשאה במסד. */
@@ -17700,6 +17754,7 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
       res = await sb.from('properties').update(payload).eq('id', editingPropertyId).select('id');
     }
     error = propUpdateError(res, 'אין לך הרשאה לעדכן את הנכס הזה. השינויים לא נשמרו.');
+    if (!error && 'video_url' in payload) videoDbUrl = payload.video_url;
   } else {
     btn.textContent = 'בודק כפילות…';
     const duplicate = await findPropertyDuplicate(payload);
@@ -17812,6 +17867,7 @@ document.getElementById('addPropertyForm').addEventListener('submit', async (e)=
 
       mediaStage = 'שמירת קישורי המדיה';
       const mediaPatch = { images: urls, marketing_image: marketingUrl, video_url: uploadedVideoUrl ?? videoUrl };
+      if (videoUntouched(mediaPatch.video_url)) delete mediaPatch.video_url;
       // נכס שהוחזר מהארכיון: טופס "נכס חדש" נפתח בלי מדיה, ולכן ערך ריק כאן
       // הוא "לא העליתי כלום" ולא "מחקו את התמונות שכבר יש"
       if (restoredProperty){
@@ -19273,7 +19329,7 @@ function buildPropertyTab(p, agentId){
     head.setAttribute('aria-expanded', String(opening));
     // כרטיס שנפתח בתחתית אזור הגלילה נפתח מחוץ למסך — ‏nearest מזיז את
     // המינימום הדרוש כדי לראות אותו, ולא מקפיץ את הדף כולו
-    if (opening) el.scrollIntoView({ behavior:'smooth', block:'nearest' });
+    if (opening){ el.scrollIntoView({ behavior: motionOff() ? 'auto' : 'smooth', block:'nearest' }); revealIn(panel); }
   });
   return el;
 }
@@ -19636,18 +19692,6 @@ function buildPropertyCard(p, agentId){
       },
     });
     if (!officeView) addGroupAction(promo, {
-      label: ohLive ? `ביריד · ${OpenHouse.endLabel(p)}`
-           : ohSoon ? `ביריד מ-${OpenHouse.hebDay(OpenHouse.startsAt(p))}`
-           : 'הכנסה ליריד',
-      icon:'tag', tone: ohLive || ohSoon ? 'fair-on' : 'fair',
-      desc: ohLive || ohSoon ? 'שינוי התקופה או הוצאה מהיריד' : 'ללא עמלת תיווך לקונה, לתקופה שתבחרו',
-      title: ohLive || ohSoon
-        ? 'שינוי תקופת ההשתתפות ביריד הבתים הפתוחים, או הוצאה ממנו'
-        : 'הצעת הנכס ללא עמלת תיווך לקונה, לתקופה קצובה - בדף היריד ובסימן משלו על המפה',
-      onClick: () => openOpenHouseModal(p, agentId),
-    });
-
-    if (!officeView) addGroupAction(promo, {
       label:'הקפצה', icon:'arrowUp', desc:'לראש התוצאות, פעם ב-24 שעות', badge:'חינם', badgeFree:true,
       title:`העלאת הנכס לראש התוצאות · פעם ב-24 שעות לנכס, עד ${priceOf('bump_daily_cap', 5)} נכסים ביום`,
       onClick:btn => bumpProperty(p.id, btn, agentId),
@@ -19673,6 +19717,18 @@ function buildPropertyCard(p, agentId){
     addGroupAction(promo, {
       label:'מדבקת QR לשלט', icon:'qr', desc:'להדפסה. סריקה מהשלט פותחת את דף הנכס',
       onClick:btn => openQrSticker(p, btn),
+    });
+    // היריד אחרון בקבוצה (תומר, 28.12.2026)
+    if (!officeView) addGroupAction(promo, {
+      label: ohLive ? `ביריד · ${OpenHouse.endLabel(p)}`
+           : ohSoon ? `ביריד מ-${OpenHouse.hebDay(OpenHouse.startsAt(p))}`
+           : 'הכנסה ליריד',
+      icon:'tag', tone: ohLive || ohSoon ? 'fair-on' : 'fair',
+      desc: ohLive || ohSoon ? 'שינוי התקופה או הוצאה מהיריד' : 'ללא עמלת תיווך לקונה, לתקופה שתבחרו',
+      title: ohLive || ohSoon
+        ? 'שינוי תקופת ההשתתפות ביריד הבתים הפתוחים, או הוצאה ממנו'
+        : 'הצעת הנכס ללא עמלת תיווך לקונה, לתקופה קצובה - בדף היריד ובסימן משלו על המפה',
+      onClick: () => openOpenHouseModal(p, agentId),
     });
     if (p.shared_with_partners && !officeView){
       addGroupAction(collab, {
@@ -19850,6 +19906,21 @@ function setPropGroupOpen(key){
   try { localStorage.setItem(PROP_GROUP_KEY, key); } catch (e) {}
 }
 
+/* תנועה (הסקיל animate): תוכן שנפתח בלחיצה יורד למקומו. ב-JS ולא ב-CSS, כדי שלא ירוץ
+   בכל ציור מחדש של הרשימה. ‏--ease-out של design-system.css */
+function revealIn(el){
+  if (motionOff() || !el.animate) return;
+  el.animate([{ opacity:0, transform:'translateY(-8px)' }, { opacity:1, transform:'none' }],
+    { duration:200, easing:'cubic-bezier(0.23, 1, 0.32, 1)' });
+}
+// חלון ‎.ps-dialog‎ מוסר מה-DOM רק אחרי שהיציאה שלו (ב-CSS) הסתיימה
+function removeOnClose(dlg){
+  dlg.addEventListener('close', async ()=>{
+    await Promise.allSettled(dlg.getAnimations ? dlg.getAnimations({ subtree:true }).map(a => a.finished) : []);
+    dlg.remove();
+  });
+}
+
 function mountPropGroups(card, groups){
   const box = card.querySelector('.pc-groups');
   const list = groups.filter(g => g.body.childElementCount).map(g => {
@@ -19882,8 +19953,9 @@ function mountPropGroups(card, groups){
     // לפי מה שרואים בכרטיס הזה ולא לפי הערך השמור: שני כרטיסים יכולים להיות פתוחים יחד
     setPropGroupOpen(g.body.hidden ? g.key : '');
     sync();
+    if (!g.body.hidden) revealIn(g.body);
     // פתיחה סוגרת קבוצה שמעליה, והכותרת שנלחצה עלולה לעלות מחוץ למסך
-    if (propGroupOpen) g.el.scrollIntoView({ behavior: navReduceMotion() ? 'auto' : 'smooth', block:'nearest' });
+    if (propGroupOpen) g.el.scrollIntoView({ behavior: motionOff() ? 'auto' : 'smooth', block:'nearest' });
   }));
   sync();
   if (typeof ResizeObserver === 'undefined') return;
@@ -20393,7 +20465,7 @@ async function produceMarketingVideo(property, btn, agentId){
     if (!res.ok || data.error){
       const messages = {
         insufficient_balance: `יתרה לא מספיקה - נדרש ${shekel(data.required)}. טענו קרדיט ונסו שוב`,
-        not_eligible:         'הפקת סרטון זמינה לסוכני MID ו-Premium בלבד',
+        not_eligible:         'הפקת סרטון זמינה במסלולים PROFESSIONAL ו-Elite',
         monthly_cap_reached:  `נוצלה המכסה החודשית (${data.used}/${data.cap} סרטונים). המכסה מתחדשת בתחילת החודש`,
         job_in_progress:      'כבר רצה הפקת סרטון לנכס הזה - יש להמתין לסיומה',
         video_exists:         'לנכס כבר יש סרטון - יש לאשר החלפה',
@@ -20440,6 +20512,13 @@ async function produceMarketingVideo(property, btn, agentId){
     if (row.status === 'done'){
       showToast('הסרטון מוכן והוצמד לנכס 🎬');
       await loadProperties(agentId);
+      // הטופס של אותו נכס פתוח ועוד אין בו סרטון: מציגים את החדש. לא באמצע שמירה
+      const ready = propRowById(property.id)?.video_url;
+      if (ready && editingPropertyId === property.id && !videoSlot && !document.getElementById('addPropertyBtn').disabled
+          && !document.getElementById('npVideoUrl').value.trim()){
+        videoOriginalUrl = videoDbUrl = ready; videoSlot = { url: ready };
+        renderVideoPreview();
+      }
       return;
     }
     if (row.status === 'failed'){
@@ -22683,7 +22762,8 @@ function openEditProperty(p){
   // ‏video_url אחת, שני מצבים: קובץ שלנו בדלי מקבל תצוגה מקדימה עם נגן,
   // וכתובת חיצונית חוזרת לשדה הקישור. ‏videoOriginalUrl זוכרת את המצב ההתחלתי
   // כדי שהחלפה או הסרה ימחקו את הקובץ הישן מה-Storage בשמירה.
-  videoOriginalUrl = p.video_url || null;
+  videoOriginalUrl = videoDbUrl = p.video_url || null;
+  propFormDirty = false;
   if (videoStoragePath(p.video_url)){
     videoSlot = { url: p.video_url };
   } else {
@@ -26413,7 +26493,7 @@ function addPropertyPhotos(p, btn, agentId){
       <button type="button" class="ps-main" data-src="gallery">${cardIconSvg('image')}גלריה</button></div>
       <p class="ps-note">התמונות נוספות לסוף הגלריה של הנכס. מהגלריה אפשר לבחור כמה יחד.</p></div>`;
   document.body.appendChild(dlg);
-  dlg.addEventListener('close', ()=> dlg.remove());
+  removeOnClose(dlg);
   dlg.addEventListener('click', e => {
     const src = e.target === dlg ? '' : e.target.closest('[data-src]')?.dataset.src;
     if (src === undefined) return;

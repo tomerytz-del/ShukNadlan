@@ -281,9 +281,10 @@ async function openPropertySend(p, matched){
   const showWays = open => {
     dlg.querySelector('.ps-ways').hidden = !open;
     dlg.querySelector('.ps-people').hidden = open;
+    revealIn(dlg.querySelector(open ? '.ps-ways' : '.ps-people'));
     dlg.querySelector('[data-ps=share]').setAttribute('aria-expanded', String(open));
   };
-  dlg.addEventListener('close', ()=> dlg.remove());
+  removeOnClose(dlg);
   dlg.addEventListener('click', async e => {
     if (e.target === dlg){ dlg.close(); return; }
     const btn = e.target.closest('[data-ps]');
@@ -432,7 +433,7 @@ async function openPropertyPost(p){
     const box = dlg.querySelector('.ps-ways');
     box.hidden = !open;
     dlg.querySelector('[data-pp=ways]').setAttribute('aria-expanded', String(open));
-    if (open) box.scrollIntoView({ block:'nearest' });
+    if (open){ box.scrollIntoView({ block:'nearest' }); revealIn(box); }
   };
   // הכתובת מעודכנת תמיד ולא בלחיצה: האפליקציה קוראת את ה-href לפני המאזין של החלון
   const wa = dlg.querySelector('[data-pp=wa]');
@@ -446,7 +447,7 @@ async function openPropertyPost(p){
     catch (e) { fail(); }
   };
   document.body.appendChild(dlg);
-  dlg.addEventListener('close', ()=> dlg.remove());
+  removeOnClose(dlg);
   dlg.addEventListener('click', async e => {
     const btn = e.target.closest('[data-pp]');
     if (!btn) return;
