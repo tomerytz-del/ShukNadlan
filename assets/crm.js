@@ -19313,7 +19313,7 @@ function buildPropertyTab(p, agentId){
     const opening = !expandedPropertyIds.has(p.id);
     if (opening){
       expandedPropertyIds.add(p.id);
-      propGroupOpen = '';
+      propGroupOpen.delete(p.id);
       panel.innerHTML = '';
       fillPanel();
     } else {
@@ -19880,7 +19880,7 @@ function buildPropertyCard(p, agentId){
     { key:'owner', label:'מול הבעלים', icon:'person', body: owner,
       state: p.verified_at ? `אימתת ב-${tabShortDate(p.verified_at)}` : '' },
     { key:'data', label:'נתוני שוק ותכנון', icon:'chart', body: data, state:'' },
-  ]);
+  ], p.id);
 
   clampCardTags(el.querySelector('.pc-facts > .card-tags'), 1);
   return el;
@@ -19889,15 +19889,15 @@ function buildPropertyCard(p, agentId){
 /* ---------- קבוצות הפעולות בכרטיס ----------
    אקורדיון של חמישה נושאים, עם המצב כתוב בכותרת. קבוצה ריקה אינה מוצגת.
 
-   נכס נפתח כשכל הקבוצות סגורות (תומר, 28.12.2026): פתיחת כרטיס מאפסת את propGroupOpen.
-   הוא נשמר בזיכרון בלבד, כדי שפעולה שמציירת את הרשימה מחדש (loadProperties) לא תסגור
+   נכס נפתח כשכל הקבוצות סגורות (תומר, 28.12.2026): פתיחת כרטיס מוחקת את הרשומה שלו.
+   הקבוצה הפתוחה נשמרת לכל נכס בנפרד ובזיכרון בלבד, כדי שפעולה שמציירת את הרשימה מחדש (loadProperties) לא תסגור
    את הקבוצה שעובדים בה.
 
    בכרטיס רחב (860c) כל הקבוצות פתוחות זו לצד זו, והכותרת היא
    כותרת ולא כפתור. הסף כתוב רק ב-CSS (‏‎--pc-wide‎ בתוך ה-@container), וכאן
    קוראים אותו. ‏propGroupsWide זוכר את התשובה האחרונה, כדי שרינדור חוזר ייבנה פתוח. */
 let propGroupsWide = false;
-let propGroupOpen = '';   // '' = הכול סגור
+const propGroupOpen = new Map();   // property_id → הקבוצה הפתוחה. אין רשומה = הכול סגור
 
 /* תנועה (הסקיל animate): תוכן שנפתח בלחיצה יורד למקומו. ב-JS ולא ב-CSS, כדי שלא ירוץ
    בכל ציור מחדש של הרשימה. ‏--ease-out של design-system.css */
@@ -19914,7 +19914,7 @@ function removeOnClose(dlg){
   });
 }
 
-function mountPropGroups(card, groups){
+function mountPropGroups(card, groups, propId){
   const box = card.querySelector('.pc-groups');
   const list = groups.filter(g => g.body.childElementCount).map(g => {
     const id = `pcg-${g.key}-${++pspSeq}`;
@@ -19936,19 +19936,18 @@ function mountPropGroups(card, groups){
   box.closest('.pc-col-side').hidden = !list.length;
   let wide = propGroupsWide;
   const sync = ()=> list.forEach(g => {
-    const open = wide || propGroupOpen === g.key;
+    const open = wide || propGroupOpen.get(propId) === g.key;
     g.body.hidden = !open;
     g.el.classList.toggle('is-open', open);
     g.head.setAttribute('aria-expanded', String(open));
     g.head.disabled = wide;
   });
   list.forEach(g => g.head.addEventListener('click', ()=>{
-    // לפי מה שרואים בכרטיס הזה ולא לפי propGroupOpen: שני כרטיסים יכולים להיות פתוחים יחד
-    propGroupOpen = g.body.hidden ? g.key : '';
+    if (g.body.hidden) propGroupOpen.set(propId, g.key); else propGroupOpen.delete(propId);
     sync();
     if (!g.body.hidden) revealIn(g.body);
     // פתיחה סוגרת קבוצה שמעליה, והכותרת שנלחצה עלולה לעלות מחוץ למסך
-    if (propGroupOpen) g.el.scrollIntoView({ behavior: motionOff() ? 'auto' : 'smooth', block:'nearest' });
+    if (!g.body.hidden) g.el.scrollIntoView({ behavior: motionOff() ? 'auto' : 'smooth', block:'nearest' });
   }));
   sync();
   if (typeof ResizeObserver === 'undefined') return;
@@ -38636,7 +38635,7 @@ function renderCreateSheet(view){
         + '<span class="cs-row-s">' + esc([p.city, p.price ? shekel(p.price) : ''].filter(Boolean).join(' · ')) + '</span>';
       row.addEventListener('click', ()=>{
         closeCreateSheet();
-        propGroupOpen = 'promo';   // "קידום" יושב בקבוצה, והבטחנו שהוא יהיה שם
+        propGroupOpen.set(p.id, 'promo');   // "קידום" יושב בקבוצה, והבטחנו שהוא יהיה שם
         gotoSection('accProperties');
         openPropertyFromParam(p.id);
       });
