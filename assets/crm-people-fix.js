@@ -34,8 +34,8 @@ const fxSay = text => { document.getElementById('fxNote').textContent = text || 
 
 async function openPeopleFix(jobId){
   const d = fxDialog();
-  // קובץ שני באותה שיחה נפתח לבד, ומחק את מה שהוקלד
-  if (d.open && fxDirty && fxJob !== jobId){ fxSay('קודם שומרים את השורות האלה. הקובץ השני מחכה בכרטיס שלו.'); return; }
+  // בשיחה חיה החלון נפתח לבד, גם שוב על אותו קובץ, ומחק את מה שהוקלד
+  if (d.open && fxDirty){ if (fxJob !== jobId) fxSay('קודם שומרים את השורות האלה. הקובץ השני מחכה בכרטיס שלו.'); return; }
   fxJob = jobId;
   fxDirty = false;
   fxSay('');
