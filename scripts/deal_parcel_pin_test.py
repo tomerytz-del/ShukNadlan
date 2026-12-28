@@ -234,6 +234,10 @@ def main():
     psql("insert into public.market_deals_official (tag, city, gush, helka) values ('l2', 'חיפה', '100', '7')")
     check("לפני הסימון החלקה מקבלת פין",
           psql("select count(lat) from public.market_deals_official where tag = 'l2'"), "1")
+    psql("select public.govmap_deal_save('חיפה', 'ד', '4', '100', '7', 32.81, 35.01, 'parcel_too_large')")
+    check("נקודה תקינה עם סיבה מיותרת אינה מוחקת את השכנות",
+          psql("select count(lat) from public.market_deals_official where tag in ('l1', 'l2')"), "2")
+    psql("update public.market_deals_official set lat = null, lng = null where tag = 'l1'")
     psql("select public.govmap_deal_save('חיפה', 'ד', '4', '100', '7', null, null, 'parcel_too_large')")
     check("חלקה ארוכה מדי: הפינים שלנו יורדים מכל העסקאות בה",
           psql("select count(lat) from public.market_deals_official where tag in ('l1', 'l2')"), "0")

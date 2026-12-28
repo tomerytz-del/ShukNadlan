@@ -150,7 +150,7 @@ begin
   get diagnostics v_n = row_count;
 
   -- ‏חלקה ארוכה מדי: גם מרכז החלקה שנקבע לה כאן קודם יורד, לכל העסקאות בה
-  if p_reason = 'parcel_too_large' then
+  if p_lat is null and p_reason = 'parcel_too_large' then
     update public.market_deals_official o
        set lat = null, lng = null, geocode_source = null
      where o.gush = p_gush and o.helka = p_helka and o.geocode_source = 'parcels_open';
