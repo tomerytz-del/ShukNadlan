@@ -8,9 +8,9 @@
 --    מוסיף כ-1,000 עסקאות, בהרצה הלילית הבאה ולא כאן (נעילה).
 -- 2. **רוב העסקאות בעיר, ולא אחת.** עסקה של אפרת בגוש 6705 קיבלה פין ליד לוד,
 --    44 ק"מ מהיישוב, כי חמש עסקאות שגויות מאותה חלקה כבר ישבו שם ו"אישרו"
---    אותה. מכל 76,709 הפינים, השגויים (אפרת, ועוד 4 בנתיבות ובאריאל שאינם
---    מנוקים כאן) רחוקים 43 ק"מ ומעלה ממרכז העיר, וכל השאר עד 13.
--- 3. **ניקוי שש העסקאות של אפרת.** את החמש כתב הכפתור: GovMap עצמו ממקם שם את
+--    אותה. מכל 76,709 הפינים, השגויים (6 באפרת, 2 בנתיבות ו-2 באריאל)
+--    רחוקים 43 ק"מ ומעלה ממרכז העיר, וכל השאר עד 13.
+-- 3. **ניקוי עשר העסקאות השגויות.** תשע מהן כתב הכפתור: GovMap עצמו ממקם שם את
 --    הגוש. לכן גם govmap_deal_save בודקת, אחרת הלחיצה הבאה הייתה מחזירה אותן.
 --
 -- הבדיקה: scripts/deal_parcel_pin_test.py. התיעוד: docs/parcels-open.md
@@ -166,9 +166,10 @@ revoke all on function public.govmap_deal_save(text, text, text, text, text, dou
 grant execute on function public.govmap_deal_save(text, text, text, text, text, double precision, double precision, text)
   to authenticated;
 
--- ‏כל הפינים על החלקה הזו שגויים. lat is not null הופך הרצה חוזרת לאפס שורות.
+-- ‏כל הפינים על החלקות האלה שגויים. lat is not null הופך הרצה חוזרת לאפס שורות.
 update public.market_deals_official
    set lat = null, lng = null, geocode_source = null,
        geocode_attempted_at = now(), geocode_error = 'govmap:far_from_city'
- where city = 'אפרת' and gush = '6705' and helka = '1'
+ where (city, gush, helka) in (('אפרת', '6705', '1'), ('נתיבות', '3992', '8'),
+                              ('אריאל', '3570', '66'), ('אריאל', '3570', '105'))
    and lat is not null;

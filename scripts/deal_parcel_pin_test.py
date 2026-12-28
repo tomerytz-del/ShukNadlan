@@ -113,7 +113,8 @@ def main():
       ('town', 'אפרת', 'הגפן', '63650', '1', 31.66, 35.15), ('town', 'אפרת', 'התמר', '63650', '2', 31.67, 35.16),
       ('town', 'אפרת', 'הרימון', '63650', '3', 31.65, 35.15),
       ('town', 'אפרת', 'התאנה', '63650', '4', 31.65, 35.16),
-      ('lod', 'אפרת', null, '6705', '1', 31.9975, 34.9046), ('lod', 'אפרת', null, '6705', '1', 31.9975, 34.9046)""")
+      ('lod', 'אפרת', null, '6705', '1', 31.9975, 34.9046), ('lod', 'אפרת', null, '6705', '1', 31.9975, 34.9046),
+      ('net', 'נתיבות', null, '3992', '8', 31.9737, 34.9016), ('net', 'לוד', null, '3992', '8', 31.9737, 34.9016)""")
     psql(path=MIGRATION)
     psql(path=MIGRATION)
     psql("insert into public.market_deals_official (tag, city, gush, helka) values ('lod', 'אפרת', '6705', '1')")
@@ -126,6 +127,8 @@ def main():
                "public.market_deals_official where tag in ('lod', 'town') group by tag) x"), "lod0,town4")
     psql("""insert into public.market_deals_official (tag, city, gush, helka, lat, lng) values
       ('lod', 'אפרת', '6705', '1', 31.9975, 34.9046), ('lod', 'אפרת', '6705', '1', null, null)""")
+    check("נתיבות נוקתה, ועיר אחרת על אותה חלקה לא",
+          psql("select string_agg(city, ',') from public.market_deals_official where tag = 'net' and lat is not null"), "לוד")
     check("הכלל החדש: מיעוט שגוי אינו מאשר",
           psql("select count(lat) from public.market_deals_official where tag = 'lod'"), "1")
     check("המיגרציה עצמה אינה ממלאת (נעילה)", pinned("old_"), set())
