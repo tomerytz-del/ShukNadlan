@@ -3672,10 +3672,13 @@ async function toolImportPropertiesFile(ctx: ToolContext, input: Record<string, 
       if (res.needs_deal && deal) res = await run({ type: "all", deal });
       if (!res.ok) return { result: res };
       const open = res.needs_deal ? Number(res.waiting) : 0;
+      const noPrice = (res.missing_price as string[] | undefined) || [];
       return {
         result: { ...res, ask_body: undefined, buttons: undefined, note: "למסור במשפט אחד כמה נקלטו וכמה לא, בלי כתובות." +
-          (open ? ` ${open} שורות בלי סוג עסקה מחכות: כולן למכירה או כולן להשכרה - שוב הכלי עם empty_deal. מעורב - בתיקון שבמסך.` : "") },
-        note: open ? `[ייבוא נכסים] הקובץ נקלט, וב-${open} שורות עוד חסר סוג עסקה (job_id: ${jobId}). נאמר עכשיו "כולן למכירה" או "להשכרה" - import_properties_file עם empty_deal. לא להזכיר בלי שביקשו.` : null,
+          (open ? ` ${open} שורות בלי סוג עסקה מחכות: כולן למכירה או כולן להשכרה - שוב הכלי עם empty_deal. מעורב - בתיקון שבמסך.` : "") +
+          (noPrice.length ? " ב-missing_price חסר רק מחיר: להציע שיאמרו אותו עכשיו, ואז create_property עם הפרטים שם. לא לשאול אותם שוב." : "") },
+        note: open ? `[ייבוא נכסים] הקובץ נקלט, וב-${open} שורות עוד חסר סוג עסקה (job_id: ${jobId}). נאמר עכשיו "כולן למכירה" או "להשכרה" - import_properties_file עם empty_deal. לא להזכיר בלי שביקשו.`
+          : noPrice.length ? `[ייבוא נכסים] הקובץ נקלט, חוץ משורות שחסר בהן רק מחיר: ${noPrice.join("; ")}. אמרו מחיר - create_property עם הפרטים האלה, בלי לשאול אותם שוב. נכס שכבר נוצר בשיחה - לא שוב. לא להזכיר בלי שביקשו.` : null,
         label: open || res.open_fix ? "תיקון שורות מהקובץ" : "הנכסים שלי",
         path: `/crm?goto=accProperties${open || res.open_fix ? `&import=${jobId}` : ""}`,
       };
@@ -3706,6 +3709,7 @@ async function toolImportPropertiesFile(ctx: ToolContext, input: Record<string, 
     ? `${SITE_BASE_URL}/crm?goto=accProperties&import=${jobId}` : undefined;
   return {
     ...res,
+    missing_price: undefined, // רק לשיחה החיה: כאן יש כפתור תיקון
     note: "למסור את summary כמו שהוא: כמה נקלטו, כמה עודכנו, כמה דולגו ולמה. " +
       "בלי כתובת ובלי טלפון. שורות שחיכו לאישור ניחוש ולא אושרו נשארות בתיקון השורות. " +
       "נכסים בלי תמונות - להזכיר שאפשר לשלוח תמונות כאן או להעלות אחר כך.",
@@ -11073,7 +11077,7 @@ async function toolImportLeadsFile(ctx: ToolContext, input: Record<string, unkno
       return {
         result: { ...res, note: "למסור במשפט אחד כמה נכנסו, וכמה כבר היו או נכשלו אם יש." +
           (clients ? ' הלקוחות נכנסו בסטטוס "בהמתנה", עד שמשלימים מה הם מחפשים.' : "") +
-          (wait ? ` ${wait} שורות עם פרט חסר מחכות בכרטיס שעל המסך. לא לשאול עליהן אחת-אחת.` : "") },
+          (wait ? ` ${wait === 1 ? "שורה אחת עם פרט חסר נפתחת" : `${wait} שורות עם פרט חסר נפתחות`} עכשיו להשלמה על המסך. לומר זאת, ולא לשאול עליהן אחת-אחת.` : "") },
         note: null,
         label: wait ? (wait === 1 ? "שורה אחת להשלמה" : `${wait} שורות להשלמה`) : clients ? "הלקוחות מהקובץ" : "הלידים שלי",
         path: `/crm?goto=${clients ? "accClients" : "accLeads"}${wait ? `&import=${jobId}` : clients ? "&focus=paused" : ""}`,

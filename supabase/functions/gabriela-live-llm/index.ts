@@ -263,6 +263,9 @@ Deno.serve(async (req: Request) => {
       const result = { ...raw };
       if (result.ok === true) delete result.error; // "דורש אישור לפרסום" על נכס שנשמר נראה ככישלון
       pinned.push(...cards);
+      // שורות להשלמה נפתחות לבד: הכרטיס הקטן לא נראה (28.12.2026, "אני לא רואה")
+      const fix = r.tool === "import_leads_file" && Number(result.pending) > 0 && liveItems(cards).find((c) => c.url.includes("&import="));
+      if (fix) turn.open = fix;
       console.log(`live saved ${agent.id} ${r.tool} ok=${result.ok === true}`);
       const { error } = await supabase.from("gabriela_live_actions").update({ status: "done", result }).eq("id", r.id);
       if (error) console.error("live action result failed", error.code);

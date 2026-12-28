@@ -49,6 +49,7 @@ import {
   perRowBody,
   readHold,
   rejectionWhy,
+  missingPriceRows,
   snapshotHeld,
   isEmptyDealOnly,
   type DealHold,
@@ -277,7 +278,7 @@ function guessDetails(parsed: Row[]): Row[] {
 /** הסיכום שגבריאלה מקבלת - מספרים וסיבות, בלי שורות הקובץ עצמן.
  *  שורה שהשדה היחיד שחסר בה הוא סוג עסקה אינה "הקובץ נפסל": היא נשמרת
  *  ונשאלת. אין כאן ניחוש לפי מחיר. */
-function summaryLines(_sum: Row, parsed: Row[]): string[] {
+function summaryLines(yad2: boolean, parsed: Row[]): string[] {
   const split = splitRows(parsed);
   const count = (rows: Row[], mode: string) => rows.filter((r) => (r.mode || "insert") === mode).length;
   const lines = [
@@ -312,21 +313,25 @@ function summaryLines(_sum: Row, parsed: Row[]): string[] {
   [...reasons.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)
     .forEach(([reason, n]) => lines.push(`נפסלו ${n}: ${clip(reason, 200)}`));
   const noImages = split.ready.filter((r) => r.mode === "insert" && !r.payload?.images?.length).length;
-  if (noImages) lines.push(`${noImages} נכסים חדשים בלי תמונות (בקובץ של יד2 אין תמונות) - צריך להעלות אחר כך.`);
+  if (noImages) lines.push(`${noImages} נכסים חדשים בלי תמונות${yad2 ? " (בקובץ של יד2 אין תמונות)" : ""} - צריך להעלות אחר כך.`);
   return lines;
 }
 
 /** אותו סיכום לשיחה החיה: שם אין כפתורים, ואת סוג העסקה החסר שואלים בקול. */
 function liveNote(jobId: string, yad2: boolean, sum: Row, parsed: Row[]): string {
-  const hold = splitRows(parsed).hold.length;
+  const { hold: { length: hold }, rejected } = splitRows(parsed);
+  const noPrice = missingPriceRows(rejected);
   return [
     `[ייבוא נכסים] הועלה קובץ נכסים${yad2 ? " מיד2" : ""} שעוד לא נקלט (job_id: ${jobId}).`,
-    ...summaryLines(sum, parsed),
+    ...summaryLines(yad2, parsed),
     "לומר במשפט אחד כמה נכסים יש וכמה מהם עם חסר, ולשאול אם לקלוט. הקליטה: import_properties_file.",
     ...(sum.guessed ? ["לפני כן לשאול על כל סוג ניחוש אם לאשר, ולהעביר ב-accept_guesses רק את מה שאושר ([] אם כלום)."] : []),
     ...(hold
       ? [`ל-${hold} שורות אין סוג עסקה: לשאול אם כולן למכירה או כולן להשכרה, ולהעביר ב-empty_deal. ` +
         "מעורב או לא יודעים - בלי empty_deal, והן נשארות לתיקון במסך."]
+      : []),
+    ...(noPrice.length
+      ? [`חסר בהן רק מחיר: ${noPrice.join("; ")}. רוצים להוסיף מחיר - קודם לקלוט את הקובץ, ואז create_property עם הפרטים האלה. לשאול רק את המחיר.`]
       : []),
     "[סוף ייבוא נכסים]",
   ].join("\n");
@@ -388,7 +393,7 @@ export async function prepareImportJob(
     if (live) return live;
     return [
       `[ייבוא נכסים] זוהה קובץ נכסים${S.yad2 ? " מיד2" : ""} (job_id: ${jobId}).`,
-      ...summaryLines(sum, parsed),
+      ...summaryLines(S.yad2, parsed),
       `אפשר לקלוט אותו עכשיו, בלי האשף: אחרי אישור הסוכן/ת - הכלי import_properties_file עם job_id הזה.`,
       ...(sum.guessed
         ? [`לפני הקליטה לשאול על כל סוג ניחוש בנפרד אם לאשר (עם המספר והדוגמאות), ולהעביר ב-accept_guesses ` +
@@ -735,6 +740,7 @@ export async function runImportJob(
       problems: hold.skipped_reasons.slice(0, 8).map((s) => ({ row: s.row, message: s.why })),
       more_problems: Math.max(0, hold.skipped_reasons.length - 8),
       open_fix: fixable,
+      missing_price: missingPriceRows(split.rejected),
       job_id: job.id,
     };
   } catch (err) {

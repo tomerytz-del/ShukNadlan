@@ -1,4 +1,5 @@
 // deno test --no-lock supabase/functions/whatsapp-webhook/lead_import_test.ts
+import { missingPriceRows } from "./property-import-deal.ts";
 import { assertEquals } from "jsr:@std/assert@1";
 import {
   applyAnswer,
@@ -271,4 +272,13 @@ Deno.test("שיחה חיה: קליטה שנקטעה באמצע ממשיכה, ו�
 
   const free = clientPayload({ full_name: "א", phone: "0501111111", notes: "ת.ז. 123456782, גם 12345678-2. תקציב 1500000, 050-1112233" } as never, ["שם"], ["א"]);
   assertEquals(String(free.notes), "יובא מקובץ.\nת.ז. [מספר זהות הוסר], גם [מספר זהות הוסר]. תקציב 1500000, 050-1112233");
+});
+
+Deno.test("שיחה חיה: שורת נכס שחסר בה רק מחיר נמסרת עם הפרטים, ואחרת לא", () => {
+  const payload = { property_type: "דירה", deal_type: "rent", street: "הרצל", house_number: "902", city: "עפולה", rooms: 3, floor: 0 };
+  assertEquals(missingPriceRows([
+    { errorFields: ["price"], payload },
+    { errorFields: ["price", "city"], payload },
+    { errorFields: ["deal_type"], payload },
+  ]), ["דירה, להשכרה, הרצל 902, עפולה, 3 חדרים, קומה 0"]);
 });

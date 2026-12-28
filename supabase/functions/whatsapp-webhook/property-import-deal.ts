@@ -88,6 +88,18 @@ export function parseDealButtonId(id: string): { key: "sale" | "rent" | "row"; j
   return { key: m[1].toLowerCase() as "sale" | "rent" | "row", jobId: m[2] };
 }
 
+/** שורות שחסר בהן רק מחיר, עם מה שכן כתוב בהן: בשיחה החיה שואלים רק את המחיר (28.12.2026, נשאלו שוב סוג, עסקה וכתובת). */
+// deno-lint-ignore no-explicit-any
+export function missingPriceRows(rows: any[]): string[] {
+  return rows.filter((r) => r.errorFields?.length === 1 && r.errorFields[0] === "price").slice(0, 5).map((r) => {
+    const p = r.payload || {};
+    return stripPrivate([
+      p.property_type, p.deal_type === "rent" ? "להשכרה" : "למכירה", rowAddress(r),
+      p.rooms != null && `${p.rooms} חדרים`, p.floor != null && `קומה ${p.floor}`, p.size_sqm != null && `${p.size_sqm} מ"ר`,
+    ].filter(Boolean).join(", ")).slice(0, 160);
+  });
+}
+
 /** טקסט לסוכן/ת: בלי כתובת אתר ובלי מספר טלפון. */
 export function stripPrivate(text: string): string {
   return String(text || "")
