@@ -420,7 +420,8 @@ export async function verifyPaymentByReference(
 ): Promise<PaymentStatus> {
   const empty = { paid: false, amount: null, transactionId: null, documentId: null, pdfUrl: null };
   const from = since ? Date.parse(since) : Date.now();
-  const found = await searchPaymentDocument(reference, Number.isFinite(from) ? from : Date.now(), Date.now());
+  const found = await searchDocuments("/documents/search", Number.isFinite(from) ? from : Date.now(), Date.now(),
+    (body) => findDocumentByReference(body, reference));
   if (!found.ok) return { ok: false, ...empty, error: found.error, raw: found.raw };
   if (!found.doc) return { ok: true, ...empty };
 
@@ -429,7 +430,14 @@ export async function verifyPaymentByReference(
   return { ok: true, ...readDocumentShape(found.doc) };
 }
 
-async function searchPaymentDocument(reference: string, fromMs: number, toMs: number): Promise<
+/** מסמכי 320 בטווח, עמוד אחר עמוד, עד הראשון ש-`match` מוצאת. ‏doc: null = עברנו על כולם ואין. */
+async function searchDocuments(
+  path: "/documents/search" | "/documents/payments/search",
+  fromMs: number,
+  toMs: number,
+  // deno-lint-ignore no-explicit-any
+  match: (body: any) => any | null,
+): Promise<
   // deno-lint-ignore no-explicit-any
   { ok: true; doc: any | null } | { ok: false; error: string; raw?: string }
 > {
@@ -439,36 +447,42 @@ async function searchPaymentDocument(reference: string, fromMs: number, toMs: nu
   // יום אחד לכל כיוון: ‏documentDate של מורנינג הוא תאריך ישראלי, ו-created_at
   // שלנו ב-UTC. חלון רחב מעט אינו מסוכן — ההתאמה היא לפי UUID.
   const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-  const payload = {
-    page: 1,
-    pageSize: 100,
-    type: [320],
-    fromDate: day(fromMs - 86_400_000),
-    toDate: day(toMs + 86_400_000),
-  };
+  const MAX_PAGES = 20;
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    let res: Response;
+    try {
+      res = await fetch(`${API_BASE}${path}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${auth.token}`,
+        },
+        body: JSON.stringify({
+          page,
+          pageSize: 100,
+          type: [320],
+          fromDate: day(fromMs - 86_400_000),
+          toDate: day(toMs + 86_400_000),
+        }),
+      });
+    } catch (err) {
+      return { ok: false, error: `morning_network: ${(err as Error).message}` };
+    }
 
-  let res: Response;
-  try {
-    res = await fetch(`${API_BASE}/documents/search`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${auth.token}`,
-      },
-      body: JSON.stringify(payload),
-    });
-  } catch (err) {
-    return { ok: false, error: `morning_network: ${(err as Error).message}` };
+    const raw = await res.text();
+    if (!res.ok) return { ok: false, error: `morning_search_failed: ${res.status}`, raw: raw.slice(0, 300) };
+    // deno-lint-ignore no-explicit-any
+    let body: any;
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      return { ok: false, error: "morning_search_bad_json" };
+    }
+    const doc = match(body);
+    if (doc) return { ok: true, doc };
+    if (!(Number(body?.pages) > page)) return { ok: true, doc: null };
   }
-
-  const raw = await res.text();
-  if (!res.ok) return { ok: false, error: `morning_search_failed: ${res.status}`, raw: raw.slice(0, 300) };
-
-  try {
-    return { ok: true, doc: findDocumentByReference(JSON.parse(raw), reference) };
-  } catch {
-    return { ok: false, error: "morning_search_bad_json" };
-  }
+  return { ok: false, error: "morning_search_too_many_pages" };
 }
 
 // ---------------------------------------------------------------------------
@@ -633,22 +647,28 @@ async function morningPost(path: string, payload: unknown): Promise<
 }
 
 /**
- * הכרטיס השמור שאיתו שולמה ההזמנה המקורית (`orderId`, שהושלמה ב-`paidAt`), או null.
- * הכללים ב-saved-card.ts. ‏ok: false הוא תקלה מול מורנינג, לא "אין כרטיס".
+ * הכרטיס השמור שאיתו שולמה ההזמנה המקורית, או null. הכללים ב-saved-card.ts.
+ * ‏ok: false = לא הצלחנו לברר (כולל מסמך שלא נמצא), ולא "אין כרטיס".
  */
-export async function findCardToken(orderId: string, paidAt: string): Promise<
+export async function findCardToken(order: { id: string; created_at: string; completed_at: string }): Promise<
   { ok: true; token: string | null } | { ok: false; error: string }
 > {
-  const at = Date.parse(paidAt);
-  if (!Number.isFinite(at)) return { ok: true, token: null };
-  const found = await searchPaymentDocument(orderId, at, at);
-  if (!found.ok) return { ok: false, error: found.error };
-  const who: CardIdentity | null = found.doc ? cardIdentity(found.doc) : null;
+  const from = Date.parse(order.created_at);
+  const to = Date.parse(order.completed_at);
+  const invoice = await searchDocuments("/documents/search", from, to, (b) => findDocumentByReference(b, order.id));
+  if (!invoice.ok) return { ok: false, error: invoice.error };
+  if (!invoice.doc?.id) return { ok: false, error: "original_document_not_found" };
+  // ספרות הכרטיס מתועדות רק בחיפוש התשלומים, ולא ב-/documents/search
+  const paid = await searchDocuments("/documents/payments/search", from, to, (b) =>
+    // deno-lint-ignore no-explicit-any
+    (b?.items ?? []).find((d: any) => d?.id === invoice.doc.id) ?? null);
+  if (!paid.ok) return { ok: false, error: paid.error };
+  if (!paid.doc) return { ok: false, error: "original_payment_not_found" };
+  const who: CardIdentity | null = cardIdentity(paid.doc);
   if (!who) {
     console.error("morning: no card identity on the original payment", JSON.stringify({
-      orderId,
-      document: found.doc?.id ?? null,
-      paymentKeys: Object.keys(found.doc?.payment?.[0] ?? {}),
+      document: invoice.doc.id,
+      paymentKeys: Object.keys(paid.doc.payment?.[0] ?? {}),
     }));
     return { ok: true, token: null };
   }
@@ -656,7 +676,7 @@ export async function findCardToken(orderId: string, paidAt: string): Promise<
     externalKey: who.clientId, paymentNumber: who.last4, page: 1, pageSize: 25,
   });
   if (!r.ok) return { ok: false, error: r.error };
-  const token = pickCardToken(r.body?.items, who);
+  const token = pickCardToken(r.body?.items, who, to / 1000);
   console.log("morning: token search", JSON.stringify({ count: r.body?.items?.length ?? null, matched: !!token }));
   return { ok: true, token };
 }

@@ -117,11 +117,11 @@ const KIND_DEVELOPER_PLAN: ChargeKind = {
 /** הכרטיס ששילם על הרכישה האחרונה שסימנה חידוש. לא לפי contact_email: ראו saved-card.ts. */
 async function cardForSubscription(supabase: any, kind: ChargeKind, ownerId: string) {
   const { data, error } = await supabase.from(kind.orders)
-    .select("id, completed_at")
+    .select("id, created_at, completed_at")
     .eq(kind.owner, ownerId).eq("status", "success").eq("auto_renew", true).is("subscription_id", null)
     .order("completed_at", { ascending: false }).limit(1).maybeSingle();
   if (error) return { ok: false as const, error: error.message as string };
-  return data?.completed_at ? await findCardToken(data.id, data.completed_at) : { ok: true as const, token: null };
+  return data?.completed_at ? await findCardToken(data) : { ok: true as const, token: null };
 }
 
 async function chargeDue(supabase: any, kind: ChargeKind) {
