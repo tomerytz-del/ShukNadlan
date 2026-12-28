@@ -7,12 +7,14 @@ on:
   pull_request:
     paths:
       - "supabase/migrations/20280622090000_deal_pin_from_parcel.sql"
+      - "supabase/migrations/20280629120000_deal_pin_30_dunam_city_majority.sql"
       - "scripts/deal_parcel_pin_test.py"
       - ".github/workflows/deal_parcel_pin.yml"
   push:
     branches: [main]
     paths:
       - "supabase/migrations/20280622090000_deal_pin_from_parcel.sql"
+      - "supabase/migrations/20280629120000_deal_pin_30_dunam_city_majority.sql"
       - "scripts/deal_parcel_pin_test.py"
       - ".github/workflows/deal_parcel_pin.yml"
   workflow_dispatch:
