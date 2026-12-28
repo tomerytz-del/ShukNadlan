@@ -196,7 +196,6 @@ import {
 import { isMeetingOptOutText } from "./meeting-optout.ts";
 import { routeFlagOn } from "./agent-model.ts";
 import {
-  afterTranscribeMs,
   buildTimingRow, clearTurnClock, kindOfMessage, newTurnTiming, recordTurnTiming, setTurnClock,
   takeTurnClock, textBurstWaitMs,
 } from "./turn-timing.ts";
@@ -3462,20 +3461,17 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
   const photo = msg.type === "image" && !forwardedPrefix(msg);
   // תמונות ממתינות ישנות אינן אלבום שנפתח עכשיו. טקסט לא מחכה בגללן 4 שניות.
   // תמונה מהשניות האחרונות, מסמך, או הודעה מועברת - נשארים על החלון הארוך.
-  // הודעה קולית: התמלול כבר היה חלק מההמתנה (transcribeMs הוא null בטקסט)
+  // הודעה קולית: התמלול כבר היה חלק מההמתנה
   const burstMs = photo
     ? IMAGE_BURST_WAIT_MS
     : quickType
-    ? afterTranscribeMs(
-      textBurstWaitMs({
-        quickMs: QUICK_BURST_WAIT_MS,
-        albumMs: BURST_WAIT_MS,
-        pendingImages: pendingNow.length,
-        newestImageAt: pendingNow.length ? await newestPendingImageAt(agent.id) : null,
-      }),
-      QUICK_BURST_WAIT_MS,
-      voiceKind ? transcribeMs : null,
-    )
+    ? textBurstWaitMs({
+      quickMs: QUICK_BURST_WAIT_MS,
+      albumMs: BURST_WAIT_MS,
+      pendingImages: pendingNow.length,
+      newestImageAt: pendingNow.length ? await newestPendingImageAt(agent.id) : null,
+      waitedMs: voiceKind ? transcribeMs : null,
+    })
     : BURST_WAIT_MS;
   await sleep(burstMs);
   const { data: nowSeq } = await supabase.rpc("whatsapp_burst_seq", { p_agent_id: agent.id });

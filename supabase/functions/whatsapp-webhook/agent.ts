@@ -13674,7 +13674,7 @@ export async function runAgentTurn(opts: {
   files?: LiveFiles;
   /** שיחה חיה: "כן" נקי על שאלת שמירה. confirm_action רץ מיד, בלי קריאה למודל שרק תבחר בו. */
   confirmNow?: Promise<boolean>;
-  /** המשפט המוכן אחרי אישור כזה. null: יש מה לספר על התוצאה, והמודל מנסח. */
+  /** המשפט המוכן אחרי confirm_action. null: יש מה לספר על התוצאה, והמודל מנסח. */
   confirmedLine?: () => string | null;
 }): Promise<string> {
   const { supabase, agent, conv, userContent, userSummary, allowedTools } = opts;
@@ -13928,7 +13928,7 @@ export async function runAgentTurn(opts: {
       });
     }
     if (opts.signal?.aborted) stopForAbort();
-    const line = confirmedInCode ? opts.confirmedLine?.() : null;
+    const line = toolUses.length === 1 && toolUses[0].name === CONFIRM_ACTION_TOOL.name && !spoken ? opts.confirmedLine?.() : null;
     if (line) {
       finalText = line;
       onText?.(line);

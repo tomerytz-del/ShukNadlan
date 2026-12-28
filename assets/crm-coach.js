@@ -423,7 +423,7 @@ function coachBusyHtml(cls, st){
    את השדה והכפתורים, ומאפס גלילה. */
 function coachStreamPaint(kind){
   document.querySelectorAll(`[data-coach-ask-box="${kind}"] .coach-ask-out .coach-ask-a, #homeCoachRow[data-kind="${kind}"] #homeAskOut .a`)
-    .forEach(p => { p.outerHTML = coachBusyHtml(p.classList.contains('a') ? 'a' : 'coach-ask-a', coachAsk[kind]); });
+    .forEach(p => { p.classList.remove('is-busy'); p.innerHTML = coachAnswerHtml(coachAsk[kind].a); });
 }
 /* התשובה בזרימה (coach-ask, stream). מחזיר את ההודעה האחרונה - אותו מבנה כמו ה-JSON הרגיל. */
 async function coachReadStream(res, kind){

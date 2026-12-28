@@ -242,7 +242,7 @@ eq("בלי סוכן/ת ברירת מחדל", src.includes("GABRIELA_LIVE_TEST_AG
 
 // "כן" בלי מודל: רק על שאלת שמירה אחת, ורק תוצאה שאין בה מה לספר
 for (const q of ["לשמור דירת 4 חדרים בהרצל 12 בעפולה, להשכרה ב-4,000?", "הנכס נשמר. לפרסם אותו באתר?", "לקבוע פגישה עם דנה מחר ב-10:00?", "לאשר?"]) eq(`שאלת שמירה: ${q}`, plainSaveQuestion(q), true);
-for (const q of ["לשמור, או קודם להוסיף טלפון?", "להוסיף גם ממ״ד?", "מה הטלפון שלו?", "לשמור? ומה המחיר?", "לשמור את דנה? הטלפון חסר.", "רוצה שאחפש לה דירות?", "שמתי על המסך.", ""]) eq(`המודל מחליט: ${q}`, plainSaveQuestion(q), false);
+for (const q of ["לשמור, או קודם להוסיף טלפון?", "להוסיף גם ממ״ד?", "לשמור ולהוסיף ממ״ד?", "מה הטלפון שלו?", "לשמור? ומה המחיר?", "לשמור את דנה? הטלפון חסר.", "רוצה שאחפש לה דירות?", "שמתי על המסך.", ""]) eq(`המודל מחליט: ${q}`, plainSaveQuestion(q), false);
 const draft = { ok: true, property_id: "p", title: "דירה", status: "unpublished", published: false, images_attached: 0, on_map: true, on_public_site: false, matching_alerts: false, needs_confirmation: true, guidance: "x", crm_link: "u", on_screen: 1 };
 eq("משפט מוכן", [
   savedSentence("create_property", {}, draft),

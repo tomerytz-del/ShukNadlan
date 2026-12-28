@@ -120,7 +120,7 @@ export function spokenAnswerNote(gender: unknown): string {
 /* השאלה עצמה. ‏memberId הוא של מי שמחובר/ת - הקורא/ת אחראי/ת לזה. */
 export async function askCoach(
   service: SupabaseClient, memberId: string, kind: CoachKind, rawQuestion: unknown,
-  opts: { voice?: boolean; /** התשובה עד עכשיו, תוך כדי כתיבה (coach-ask). מה שחוזר בסוף הוא הקובע. */ onText?: (soFar: string) => void } = {},
+  opts: { voice?: boolean; /** התשובה הגולמית עד עכשיו (להצגה: partialAnswer). מה שחוזר בסוף הוא הקובע. */ onText?: (soFar: string) => void } = {},
 ): Promise<AskResult> {
   const startedAt = Date.now();
   let firstMs: number | null = null;
@@ -187,10 +187,8 @@ export async function askCoach(
     let raw = "";
     stream.on("text", (delta: string) => {
       raw += delta;
-      const soFar = partialAnswer(raw);
-      if (!soFar) return;
-      firstMs ??= Date.now() - startedAt;
-      opts.onText?.(soFar);
+      if (firstMs === null && partialAnswer(raw)) firstMs = Date.now() - startedAt;
+      opts.onText?.(raw);
     });
     response = await stream.finalMessage();
   } catch (err) {

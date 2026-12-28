@@ -128,6 +128,7 @@ export const confirmedInput = (tool: string, input: Record<string, unknown>) =>
 export const confirmedOutbox = (tool: string): OutboxItem[] | undefined => ASKS_BY_BUTTON.has(tool) ? undefined : [];
 
 const words = (s: string) => new Set(s.split(" "));
+const tokens = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ");
 const YES = words("כן חיובי בטח ברור מאשר מאשרת אישרתי מאושר תצרפי לצרף תרשמי לרשום אשרי תאשרי לאשר תשמרי שמרי לשמור תוסיפי תקבעי תעדכני תכניסי להכניס תקלטי לקלוט תייבאי לייבא תפתחי תפרסמי לפרסם תשאלי תכיני תשתפי תקפיצי להקפיץ תעשי תמשיכי קדימה יאללה סבבה בסדר אוקיי אוקי קיי מעולה מצוין נכון בדיוק סגור טוב יופי");
 const CANCEL = words("תבטלי לבטל תסירי להסיר תמחקי תורידי להוריד");
 const PLAIN = words("או אני אין בעיה את אותו אותה אותם זה זאת לי נו אז עכשיו כבר מיד תודה בבקשה גבריאלה הנכס הדירה הלקוח הלקוחה הליד הפגישה הסיור המשימה המיניסייט ההסכם הבלעדיות התמונות הקובץ הנכסים הלקוחות הלידים כולם המודעה המנטור באתר ביומן");
@@ -138,7 +139,7 @@ const PLAIN = words("או אני אין בעיה את אותו אותה אותם
  */
 export function isAssent(text: string, cancelling = false): boolean {
   if (text.includes("?")) return false;
-  const all = text.replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ");
+  const all = tokens(text);
   const yes = (t: string) => YES.has(t) || (cancelling && CANCEL.has(t));
   return all.some(yes) && all.every((t) => yes(t) || PLAIN.has(t));
 }
@@ -159,7 +160,7 @@ const CHANGES = /\d{3}|אלף|אלפים|מיליון|מליון|(?:^| )ש(?:ה|
 export function requestAfterYes(text: string, pending: readonly { tool: string; input: Record<string, unknown> }[]): string | null {
   const said = text.trim().replace(/\?$/, "");
   if (said.includes("?")) return null;
-  const all = said.replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ");
+  const all = tokens(said);
   const cancelling = pending.some((a) => isCancel(a.tool, a.input));
   for (let i = 1; i < all.length; i++) {
     if (!isAssent(all.slice(0, i).join(" "), cancelling)) continue;
@@ -172,8 +173,8 @@ export function requestAfterYes(text: string, pending: readonly { tool: string; 
   return null;
 }
 
-const SAVE_ASK = /(?:^| )ו?(?:לשמור|להוסיף|לקבוע|לעדכן|לשנות|לפתוח|לפרסם|לאשר|לרשום|להזיז|לסמן|לבטל|להסיר|להוריד|לצרף|לקלוט|להכין|לשתף|להקפיץ)(?: |$)/;
-// "לשמור, או קודם להוסיף טלפון?", "להוסיף גם ממ״ד?", "מה הטלפון?": "כן" עליהן אינו אישור למה שהוכן
+const SAVE_ASK = words("לשמור להוסיף לקבוע לעדכן לשנות לפתוח לפרסם לאשר לרשום להזיז לסמן לבטל להסיר להוריד לצרף לקלוט להכין לשתף להקפיץ");
+// "לשמור, או קודם להוסיף טלפון?", "לשמור ולהוסיף ממ״ד?", "מה הטלפון?": "כן" עליהן אינו אישור למה שהוכן
 const TWO_WAYS = words("או גם קודם במקום עדיין מה מי איזה איזו כמה מתי איפה למי");
 
 /**
@@ -183,8 +184,8 @@ const TWO_WAYS = words("או גם קודם במקום עדיין מה מי אי�
 export function plainSaveQuestion(answer: string): boolean {
   const said = answer.trim();
   if (said.indexOf("?") !== said.length - 1) return false;
-  const all = said.replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-  return SAVE_ASK.test(all) && !all.split(" ").some((w) => TWO_WAYS.has(w));
+  const all = tokens(said);
+  return all.filter((w) => SAVE_ASK.has(w.replace(/^ו/, ""))).length === 1 && !all.some((w) => TWO_WAYS.has(w));
 }
 
 /** הפעולה שמחכה היא הורדה או ביטול. "לפרסם?" ואחריו "תבטלי" אינו אישור לפרסם. */
@@ -226,11 +227,11 @@ const STATUS_SAID: Record<string, string> = {
  */
 export function savedSentence(tool: string, input: Record<string, unknown>, result: Record<string, unknown>): string | null {
   // deno-lint-ignore no-explicit-any
-  const r = JSON.parse(JSON.stringify(result)) as Record<string, any>;
+  const r = result as Record<string, any>;
   if (r.ok !== true) return null;
   const guessed = tool === "create_property" && !!r.approximate_location;
-  if (guessed) delete r.approximate_location;
-  if (Object.entries(r).some(([k, v]) => !QUIET.has(k) && !(Array.isArray(v) && !v.length))) return null;
+  const quiet = (k: string, v: unknown) => v === undefined || QUIET.has(k) || (guessed && k === "approximate_location") || (Array.isArray(v) && !v.length);
+  if (Object.entries(r).some(([k, v]) => !quiet(k, v))) return null;
   switch (tool) {
     case "create_property": {
       const saved = `הנכס נשמר${r.published ? " ועלה לאתר" : ""}${guessed ? ", והמיקום על המפה מוערך" : ""}.`;

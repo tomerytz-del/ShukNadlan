@@ -25,7 +25,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { askCoach } from "../_shared/coach/ask.ts";
-import type { CoachKind, Row } from "../_shared/coach/payload.ts";
+import { type CoachKind, partialAnswer, type Row } from "../_shared/coach/payload.ts";
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
 const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -51,16 +51,17 @@ function streamed(service: SupabaseClient, memberId: string, kind: CoachKind, qu
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
       const send = (obj: unknown) => { if (open) controller.enqueue(enc.encode(`data: ${JSON.stringify(obj)}\n\n`)); };
-      let sent = "", latest = "", timer: ReturnType<typeof setTimeout> | undefined;
+      let sent = "", raw = "", timer: ReturnType<typeof setTimeout> | undefined;
       const flush = () => {
         timer = undefined;
+        const latest = partialAnswer(raw);
         let at = 0;
         while (at < sent.length && sent[at] === latest[at]) at++;
         if (at < sent.length || at < latest.length) send({ at, add: latest.slice(at) });
         sent = latest;
       };
       const work = askCoach(service, memberId, kind, question, {
-        onText: (soFar) => { latest = soFar; timer ??= setTimeout(flush, FLUSH_MS); },
+        onText: (soFar) => { raw = soFar; timer ??= setTimeout(flush, FLUSH_MS); },
       }).catch((err) => {
         console.error("coach ask stream failed", String((err as Error)?.message || err).slice(0, 200));
         return { error: "coach_unavailable" };
