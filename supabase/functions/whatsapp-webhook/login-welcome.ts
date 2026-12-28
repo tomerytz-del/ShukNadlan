@@ -42,6 +42,9 @@ export function loginWelcomeText(name: string, hasProperty: boolean): string {
 // והיא ענתה שאינה יכולה לאשר. **קוד לבדו אינו מאשר כניסה**: האישור הוא תמיד המילים, ולכן מי ששולח/ת
 // קוד לבד מתבקש/ת להוסיף אותן.
 // ---------------------------------------------------------------------------
+/** תוקף הקוד, כמו ב-wa_login_verify. */
+export const LOGIN_CODE_TTL_MS = 10 * 60_000;
+
 const plain = (text: string) => text.replace(/[\u200e\u200f]/g, "").trim();
 
 /** שש ספרות ותו לא. */

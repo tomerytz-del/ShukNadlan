@@ -90,7 +90,7 @@ import {
 } from "../notification-push/notif-digest.ts";
 import { authorizeInternalCaller } from "../_shared/cron-auth.ts";
 import {
-  bareLoginCode, isLoginPhraseOnly, LOGIN_NEEDS_CODE, LOGIN_NEEDS_PHRASE, LOGIN_WELCOME_HISTORY_NOTE, loginWelcomeText,
+  bareLoginCode, isLoginPhraseOnly, LOGIN_CODE_TTL_MS, LOGIN_NEEDS_CODE, LOGIN_NEEDS_PHRASE, LOGIN_WELCOME_HISTORY_NOTE, loginWelcomeText,
 } from "./login-welcome.ts";
 import {
   appendOpsHistory,
@@ -1933,7 +1933,7 @@ async function maybeShareContactCard(phone: string): Promise<void> {
 /** יש בקשת אימות כניסה פתוחה עם הקוד הזה. כשל בקריאה = לא, וההודעה ממשיכה כרגיל. */
 async function loginCodeWaiting(code: string): Promise<boolean> {
   const { data, error } = await supabase.from("wa_login_verifications").select("id").eq("nonce", code)
-    .is("verified_at", null).gt("requested_at", new Date(Date.now() - 10 * 60_000).toISOString()).limit(1);
+    .is("verified_at", null).gt("requested_at", new Date(Date.now() - LOGIN_CODE_TTL_MS).toISOString()).limit(1);
   if (error) console.error("login code lookup failed", error.message);
   return !!data?.length;
 }
@@ -1942,7 +1942,7 @@ async function loginCodeWaiting(code: string): Promise<boolean> {
 async function recentBareLoginCode(from: string): Promise<string | null> {
   const { data, error } = await supabase.from("whatsapp_messages").select("body")
     .eq("wa_phone", from).eq("direction", "in").eq("msg_type", "text")
-    .gt("created_at", new Date(Date.now() - 10 * 60_000).toISOString())
+    .gt("created_at", new Date(Date.now() - LOGIN_CODE_TTL_MS).toISOString())
     .order("created_at", { ascending: false }).limit(10);
   if (error) console.error("recent login code failed", error.message);
   for (const row of data ?? []) {
@@ -2813,6 +2813,11 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
   // ‏docs/mfa.md.
   if (msg.type === "text") {
     const loginText = String(msg.text?.body || "");
+    const bare = bareLoginCode(loginText);
+    if (bare && await loginCodeWaiting(bare)) {
+      await reply(from, LOGIN_NEEDS_PHRASE, null);
+      return;
+    }
     let code = /אימות\s*כניסה[\s‎‏:#-]*(\d{6})/.exec(loginText)?.[1] ?? null;
     // בשתי הודעות: הקוד, ואחריו "אימות כניסה" (login-welcome.ts)
     if (!code && isLoginPhraseOnly(loginText)) {
@@ -2821,11 +2826,6 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
         await reply(from, LOGIN_NEEDS_CODE, null);
         return;
       }
-    }
-    const bare = code ? null : bareLoginCode(loginText);
-    if (bare && await loginCodeWaiting(bare)) {
-      await reply(from, LOGIN_NEEDS_PHRASE, null);
-      return;
     }
     if (code) {
       const { data, error } = await supabase.rpc("wa_login_verify", { p_nonce: code, p_from: from });

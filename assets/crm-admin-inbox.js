@@ -105,8 +105,8 @@ function inboxRowText(row){
   }
   if (row.kind === 'gabriela_gap'){
     const open = Number(m.open) || 0, planned = Number(m.planned) || 0;
-    return { title: open + planned === 1 ? 'נושא אחד' : (open + planned) + ' נושאים',
-      sub: [open ? open + ' מחכים להחלטה' : '', planned ? planned + ' לתיקון' : ''].filter(Boolean).join(' · ') };
+    return { title: plural(open + planned, 'נושא אחד', 'נושאים'),
+      sub: [open ? plural(open, 'אחד מחכה להחלטה', 'מחכים להחלטה') : '', planned ? planned + ' לתיקון' : ''].filter(Boolean).join(' · ') };
   }
   if (row.kind === 'phone_request'){
     return { title: m.agent || 'סוכן/ת', sub: 'מ-' + (m.from || '(אין)') + ' ל-' + m.to };
