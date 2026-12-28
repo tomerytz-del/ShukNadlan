@@ -267,7 +267,7 @@
   // הטקסט זהה ל-RESUME_TEXT בשרת (speech.ts), והבדיקה משווה ביניהם
   const RESUME_TEXT = 'ממשיכים מאיפה שהפסקנו';
   async function start(resume){
-    const me = call = { resumeId: resume, busy: '', picking: null, files: '', ended: '', typed: new Set(), state: '', stateAt: 0, asks: false, paused: false, taken: false, hides: 0, quietFor: 0, gated: false, gaps: 0, triedAt: 0, over: false, conv: null, id: null, t0: 0, limit: 0, muted: false, mic: '', heard: [], asr: 0, sentAt: 0, sdkAt: 0, tracks: [], stream: null, reopening: null, reported: false, meter: null, healing: false, saved: new Set(), heals: 0, healAt: 6, vol: 0, micAt: 0, timer: 0, items: '', loading: false, again: false, said: 0, hushed: false, probing: false, opened: '', headers: null };
+    const me = call = { resumeId: resume, busy: '', picking: null, files: '', ended: '', typed: new Set(), state: '', stateAt: 0, asks: false, paused: false, taken: false, hides: 0, quietFor: 0, gated: false, gaps: 0, triedAt: 0, over: false, conv: null, id: null, t0: 0, limit: 0, muted: false, mic: '', heard: [], asr: 0, sentAt: 0, sdkAt: 0, tracks: [], stream: null, reopening: null, reported: false, meter: null, healing: false, saved: new Set(), heals: 0, healAt: 6, vol: 0, micAt: 0, timer: 0, items: '', loading: false, again: false, said: 0, hushed: false, probing: false, held: false, opened: '', headers: null };
     $('homeLive').hidden = true;
     $('liveCard').hidden = $('lvEnd').hidden = false;
     $('lvClose').hidden = $('lvMute').hidden = $('lvPlus').hidden = $('lvActs').hidden = true;
@@ -303,7 +303,7 @@
     if (!me.over && !r.ok){ fail(me, r.data && r.data.error); return; }   // בלי לחכות לבדיקת המיקרופון
     const awake = await waking;
     if (me.over){ report(me, 'connect_failed'); return; }
-    if (!awake){ me.mic = 'dead'; report(me, 'connect_failed'); fail(me, 'mic_dead'); return; }
+    if (!awake){ me.mic = 'dead'; report(me, 'connect_failed'); fail(me, me.held ? 'mic_busy' : 'mic_dead'); return; }
 
     me.limit = r.data.limit_seconds;
     const resumed = r.data.resumed === true;
@@ -503,6 +503,11 @@
   async function wakeMic(me, again){
     if (await noteMic(me, 'open', 1200) !== false) return true;
     if (me.over) return false;
+    if (!again && micGone(me) === 'muted'){   // באמצע שיחה watchMic ממתין לו
+      if (!await unmuted(me)) return false;
+      if (await noteMic(me, 'late', 1200) !== false) return true;   // עדיין אפס? אולי רק סינון הרעשים בחדר שקט: הבדיקה הגולמית
+      if (me.over) return false;
+    }
     if (!again) say('בודקת את המיקרופון', '');
     me.probing = true;   // בלי ביטול הד: באמצע שיחה היא הייתה שומעת את עצמה
     let raw;
@@ -514,6 +519,21 @@
     if (again && raw) gated(me);   // הגולמי שומע והמסונן אפס: זה הסינון
     const last = noteMic(me, 'again', 1200);
     return raw !== false || await last !== false;   // הגולמי חי: לא מחכים לבדיקה השלישית
+  }
+  /* באייפון מערכת ההפעלה יכולה להשתיק מיקרופון שזה עתה נפתח (muted), והוא חוזר אחרי כמה שניות: 28.12.2026,
+     ניסיון שנכשל ואחד שהצליח 38 שניות אחריו. ממתינים לו ופותחים שוב עד פעמיים. פתיחה שנדחתה היא "תפוס" ולא סוף הניסיון. */
+  async function unmuted(me){
+    say('המיקרופון מתעורר', 'עוד כמה שניות, לא צריך ללחוץ שוב');
+    const held = () => ['muted', 'ended'].includes(micGone(me));
+    for (let tries = 0; !me.over; tries++){
+      for (const end = Date.now() + 2000; Date.now() < end && !me.over && held();) await wait(100);
+      if (me.over) return false;
+      if (!held()){ if (me.meter) me.meter.ctx.resume().catch(() => {}); return true; }
+      if (tries === 2) break;
+      await reopenMic(me, SPEECH).catch(err => console.warn('live mic', err));
+    }
+    me.held = true;
+    return false;
   }
   /* סינון הרעשים של הטלפון נותן אפסים מוחלטים בכל שתיקה (26.12.2026: שלוש פעמים בשיחה אחת). מיקרופון
      כזה חוזר לבד, והפתיחה מחדש היא שהשאירה אותה 4 שניות בלי לשמוע. מזוהה אחרי שתי שתיקות קצרות שנגמרו מעצמן. */
@@ -586,6 +606,7 @@
   const FAIL = {
     mic_denied: ['אין גישה למיקרופון', 'צריך לאשר את המיקרופון בהגדרות האתר בדפדפן, ואז לנסות שוב.', 'ניסיון חוזר'],
     mic_dead: ['המיקרופון לא מעביר קול', 'הוא פתוח, אבל הטלפון או המחשב שולחים שקט. כדאי לנסות שוב, ואם זה חוזר - לסגור את הדפדפן ולפתוח מחדש.', 'ניסיון חוזר'],
+    mic_busy: ['המיקרופון תפוס', 'כנראה שיחה או אפליקציה אחרת משתמשת בו. כדאי לסגור אותה ולנסות שוב.', 'ניסיון חוזר'],
     live_day_cap: ['הדקות להיום נוצלו', 'אפשר להמשיך עם גבריאלה בוואטסאפ. הדקות מתחדשות בחצות.'],
     live_global_cap: ['השיחות החיות עמוסות היום', 'גבריאלה זמינה כרגיל בוואטסאפ.'],
     live_off: ['השיחה לא זמינה כרגע', 'גבריאלה זמינה בוואטסאפ.'],

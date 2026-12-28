@@ -127,7 +127,7 @@ const mo = readFileSync("supabase/functions/_shared/morning.ts", "utf8");
 check("חשבונית: שירות החשבוניות לא מקבל כתובת פנימית (שני המקומות)",
   mo.includes("const invoiceTo = req.saveCard && SAVE_CARD_FIELDS && req.renewEmail ? req.renewEmail : req.clientEmail;") &&
   mo.includes("invoiceEmail(invoiceTo) ? { emails: [invoiceTo] }") &&
-  (mo.match(/invoiceEmail\(req\.clientEmail\) \? \{ emails/g) || []).length === 1 &&
+  (mo.match(/\{ emails: \[/g) || []).length === 1 &&
   !/req\.clientEmail \? \{ emails/.test(mo) && /!isInternalEmail\(email\)/.test(mo));
 check("סירוב: אותו נוסח לכל כשל, והוא אומר איך מנהלים נכנסים",
   phoneSigninVerifyReply({ ok: false }, "482193").text === phoneSigninAnswerReply({ ok: false }) &&
