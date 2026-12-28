@@ -48,8 +48,8 @@
   // רטט קצר כשהיא עולה לקו ובסיום. רק באנדרואיד: הדפדפן באייפון לא מאפשר
   const buzz = pattern => { try { if (navigator.vibrate) navigator.vibrate(pattern); } catch(_){} };
   /* ה-SDK מחכה באנדרואיד 3 שניות לפני החיבור, עד שהטלפון עובר למצב שיחה. המעבר מתחיל כשהמיקרופון נפתח, ואצלנו
-     זה קורה הרבה לפניו: סופרים מהפתיחה. קצר מדי = תחילת הברכה נחתכת */
-  const ANDROID_AUDIO_MS = 1500;
+     זה קורה הרבה לפניו: סופרים מהפתיחה. קצר מדי = תחילת הברכה נחתכת, ובאוזניות המעבר איטי יותר */
+  const androidAudioMs = me => ['bluetooth', 'headset'].includes(micKind(me)) ? 3000 : 1500;
 
   /* ---------- הכניסות ---------- */
   async function probe(){
@@ -312,7 +312,7 @@
       const conv = await lib.Conversation.startSession({
         signedUrl: r.data.signed_url,
         connectionType: 'websocket',
-        connectionDelay: { default: 0, android: Math.max(0, me.micAt + ANDROID_AUDIO_MS - Date.now()) },
+        connectionDelay: { default: 0, android: Math.max(0, me.micAt + androidAudioMs(me) - Date.now()) },
         dynamicVariables: { secret__call_token: r.data.call_token, agent_name: r.data.first_name || '' },
         workletPaths: { rawAudioProcessor: WORKLETS + 'rawAudioProcessor.js', audioConcatProcessor: WORKLETS + 'audioConcatProcessor.js' },
         onModeChange: ({ mode }) => {
@@ -354,6 +354,7 @@
     $('lvMute').hidden = $('lvPlus').hidden = false;
     setTimeout(() => { if (call === me && me.state === 'connecting') setState('listening'); }, 2500);
     buzz(40);
+    setTimeout(() => { if (me.meter) me.meter.peak = me.meter.loud = 0; }, 300);   // הרטט נקלט במיקרופון, ו-checkMic היה חושב שהוא שומע
     announce('השיחה התחילה');
     me.timer = setInterval(() => tick(me), 1000);
     tick(me);
