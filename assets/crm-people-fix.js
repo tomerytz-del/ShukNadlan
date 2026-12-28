@@ -23,6 +23,7 @@ function fxDialog(){
     if (b && b.dataset.fx === 'close') d.close();
     if (b && b.dataset.fx === 'save') fxSave();
   });
+  d.addEventListener('keydown', e => { if (e.key === 'Escape') d.close(); });
   d.addEventListener('change', e => { if (e.target.dataset.fxAll) fxApplyAll(e.target); else delete e.target.dataset.fromAll; });
   document.body.appendChild(d);
   return d;
@@ -36,7 +37,8 @@ async function openPeopleFix(jobId){
   fxSay('');
   document.getElementById('fxList').innerHTML = '<div class="empty-state">טוען…</div>';
   document.getElementById('fxSave').hidden = true;
-  if (!d.open) d.showModal();
+  // בשיחה חיה לא מודאלי: showModal נועל את "סיום" ואת "השתקה" כשהמיקרופון פתוח
+  if (!d.open) document.documentElement.classList.contains('lv-on') ? d.show() : d.showModal();
   const r = await fxCall({ action: 'rows', job_id: jobId });
   if (fxJob !== jobId) return;
   if (!r.ok){ document.getElementById('fxList').innerHTML = ''; fxSay(heErr(r.data)); return; }

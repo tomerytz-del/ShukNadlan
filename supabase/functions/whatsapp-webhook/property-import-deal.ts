@@ -88,16 +88,42 @@ export function parseDealButtonId(id: string): { key: "sale" | "rent" | "row"; j
   return { key: m[1].toLowerCase() as "sale" | "rent" | "row", jobId: m[2] };
 }
 
-/** שורות שחסר בהן רק מחיר, עם מה שכן כתוב בהן: בשיחה החיה שואלים רק את המחיר (28.12.2026, נשאלו שוב סוג, עסקה וכתובת). */
+/** שורות שחסר בהן רק מחיר, כמו שאומרים אותן: בשיחה החיה שואלים רק את המחיר, והשורה המקורית נקלטת עם כל מה שיש בה. */
 // deno-lint-ignore no-explicit-any
 export function missingPriceRows(rows: any[]): string[] {
   return rows.filter((r) => r.errorFields?.length === 1 && r.errorFields[0] === "price").slice(0, 5).map((r) => {
     const p = r.payload || {};
-    return stripPrivate([
-      p.property_type, p.deal_type === "rent" ? "להשכרה" : "למכירה", rowAddress(r),
-      p.rooms != null && `${p.rooms} חדרים`, p.floor != null && `קומה ${p.floor}`, p.size_sqm != null && `${p.size_sqm} מ"ר`,
-    ].filter(Boolean).join(", ")).slice(0, 160);
+    const what = [rowLabel(r), p.deal_type === "rent" ? "להשכרה" : "למכירה", rowAddress(r)].filter(Boolean).join(", ");
+    return `שורה ${r.rowNumber}: ${what.replace(/[[\]]/g, " ")}`;
   });
+}
+
+/** המחירים שנאמרו בקול, לפי מספר שורה. */
+export function rowPrices(raw: unknown): Map<number, number> {
+  const list = Array.isArray(raw) ? raw as Array<{ row?: unknown; price?: unknown }> : [];
+  return new Map(list.map((x) => [Number(x?.row), Number(x?.price)] as const).filter(([row, price]) => Number.isInteger(row) && price > 0));
+}
+
+/**
+ * כותב את המחירים בקובץ השמור, ולא רק לקליטה הזו: תיקון השורות ב-CRM קורא אותו, ובלי זה השורה הייתה נשארת שם
+ * "בלי מחיר" ונקלטת שוב. רק בשורה שחסר בה מחיר בלבד, או שכבר תקינה.
+ */
+export function writeRowPrices(
+  S: { headers: unknown[]; rows: unknown[][]; mapping: Record<string, number> },
+  // deno-lint-ignore no-explicit-any
+  parsed: any[],
+  prices: ReadonlyMap<number, number>,
+): number[] {
+  const wrote: number[] = [];
+  parsed.forEach((r, i) => {
+    const price = prices.get(r.rowNumber);
+    if (!price || (r.errorFields || []).some((f: string) => f !== "price")) return;
+    if (!(S.mapping.price >= 0)) S.mapping.price = S.headers.push("מחיר") - 1;
+    while (S.rows[i].length < S.mapping.price) S.rows[i].push("");
+    S.rows[i][S.mapping.price] = price;
+    wrote.push(r.rowNumber);
+  });
+  return wrote;
 }
 
 /** טקסט לסוכן/ת: בלי כתובת אתר ובלי מספר טלפון. */

@@ -50,6 +50,7 @@ import {
   readHold,
   rejectionWhy,
   missingPriceRows,
+  writeRowPrices,
   snapshotHeld,
   isEmptyDealOnly,
   type DealHold,
@@ -331,7 +332,7 @@ function liveNote(jobId: string, yad2: boolean, sum: Row, parsed: Row[]): string
         "מעורב או לא יודעים - בלי empty_deal, והן נשארות לתיקון במסך."]
       : []),
     ...(noPrice.length
-      ? [`חסר בהן רק מחיר: ${noPrice.join("; ")}. רוצים להוסיף מחיר - קודם לקלוט את הקובץ, ואז create_property עם הפרטים האלה. לשאול רק את המחיר.`]
+      ? [`חסר בהן רק מחיר: ${noPrice.join("; ")}. אמרו מחיר - להעביר ב-row_prices. לשאול רק את המחיר, ולא את מה שכתוב כאן.`]
       : []),
     "[סוף ייבוא נכסים]",
   ].join("\n");
@@ -343,11 +344,12 @@ export async function checkImportJob(
   agentId: string,
   jobId: string,
   acceptGuesses?: string[],
+  prices: ReadonlyMap<number, number> = new Map(),
 ): Promise<Row> {
   const loaded = await loadImportJob(supabase, agentId, jobId);
   if ("error" in loaded) return loaded.error;
   const { job } = loaded;
-  const blocked = jobBlocked(job);
+  const blocked = jobBlocked(job, prices);
   if (blocked) return blocked;
   if (job.status === "running") return { ok: false, error: "הקובץ הזה נקלט עכשיו." };
   if (job.summary?.guessed && !acceptGuesses && !holdOf(job)) {
@@ -458,8 +460,10 @@ async function loadImportJob(supabase: SupabaseClient, agentId: string, jobId: s
 }
 
 /** קובץ שכבר אי אפשר לקלוט, ומה לומר עליו */
-function jobBlocked(job: Row): Row | null {
-  if (job.status === "done") return { ok: false, error: "הקובץ הזה כבר נקלט. כדי לעדכן - לשלוח אותו שוב." };
+function jobBlocked(job: Row, prices: ReadonlyMap<number, number> = new Map()): Row | null {
+  // אחרי הקליטה אפשר עוד להשלים מחיר, רק בשורה שנשארה בחוץ
+  const left = job.status === "done" ? holdOf(job)?.skipped_reasons || [] : [];
+  if (job.status === "done" && !left.some((s) => prices.has(s.row))) return { ok: false, error: "הקובץ הזה כבר נקלט. כדי לעדכן - לשלוח אותו שוב." };
   if (Date.now() - new Date(job.created_at).getTime() > JOB_TTL_MS) {
     return { ok: false, error: "עבר יותר מיום מאז שהקובץ נשלח, והמצב במשרד אולי השתנה. אפשר לשלוח את הקובץ שוב?" };
   }
@@ -526,15 +530,18 @@ export async function runImportJob(
   /** סוגי הניחוש שהסוכן/ת אישר/ה (‏GUESS_KINDS). ‏undefined - עוד לא נשאל/ה. */
   acceptGuesses?: string[] | null,
   action?: ImportDealAction,
+  /** מחירים שנאמרו בשיחה החיה לשורות שחסר בהן מחיר. על קובץ שכבר נקלט - רק השורות האלה. */
+  prices: ReadonlyMap<number, number> = new Map(),
 ): Promise<Row> {
   if (!agent.agency_id) return { ok: false, error: "לסוכן/ת אין משרד משויך - צריך להשלים הרשמה בדשבורד." };
   const loaded = await loadImportJob(supabase, agent.id, jobId);
   if ("error" in loaded) return loaded.error;
   const { job, columnMissing } = loaded;
-  const blocked = jobBlocked(job);
+  const blocked = jobBlocked(job, prices);
   if (blocked) return blocked;
+  const wasDone = job.status === "done";
   const { data: locked } = await supabase.from("property_import_jobs")
-    .update({ status: "running" }).eq("id", job.id).in("status", ["pending", "failed"]).select("id");
+    .update({ status: "running" }).eq("id", job.id).in("status", wasDone ? ["done"] : ["pending", "failed"]).select("id");
   if (!locked?.length) return { ok: false, error: "הקובץ הזה כבר בקליטה." };
 
   const backTo = (patch: Row) => saveImportJob(supabase, job.id, patch);
@@ -583,7 +590,12 @@ export async function runImportJob(
 
     const S = await buildState(supabase, agent.id, agent.agency_id, job.headers, job.rows);
     S.overrides = choiceOverrides(hold);
-    const parsed: Row[] = PIC.parseAll(S);
+    let parsed: Row[] = PIC.parseAll(S);
+    const priced = new Set(prices.size ? writeRowPrices(S as Parameters<typeof writeRowPrices>[0], parsed, prices) : []);
+    if (priced.size) {
+      if (!await saveImportJob(supabase, job.id, { headers: S.headers, rows: S.rows })) throw new Error("row prices not saved");
+      parsed = PIC.parseAll(S);
+    }
     const guesses = guessDetails(parsed);
     const decided = Array.isArray(acceptGuesses) ? acceptGuesses : (hold ? hold.accepted_guesses : undefined);
     if (guesses.length && !Array.isArray(decided)) {
@@ -612,6 +624,8 @@ export async function runImportJob(
     if (!hold) hold = emptyHold(split.hold.map((r) => snapshotHeld(r)), holdExpiry(String(job.created_at)));
     else if (!hold.rows.length && split.hold.length) hold.rows = split.hold.map((r) => snapshotHeld(r));
     hold.accepted_guesses = [...accepted];
+    // הסיבה הישנה ("חסר מחיר") כבר לא נכונה. מה שעוד חוסם נרשם מחדש למטה
+    hold.skipped_reasons = hold.skipped_reasons.filter((s) => !priced.has(s.row));
 
     const skipped = new Set(hold.skipped);
     const already = doneNumbers(hold);
@@ -632,7 +646,7 @@ export async function runImportJob(
     }
 
     const toWrite = (columnMissing ? ready : ready.filter((r) => !skipped.has(r.rowNumber)))
-      .filter((r) => !already.has(r.rowNumber));
+      .filter((r) => !already.has(r.rowNumber) && (!wasDone || priced.has(r.rowNumber)));
     const toInsert = toWrite.filter((r) => (r.mode || "insert") === "insert");
     const toUpdate = toWrite.filter((r) => r.mode === "update");
     const failed: Row[] = [];
@@ -712,6 +726,7 @@ export async function runImportJob(
         inserted: hold.inserted.length,
         updated: hold.updated.length,
         waiting: open.length,
+        missing_price: missingPriceRows(split.rejected),
       };
     }
 
@@ -724,6 +739,7 @@ export async function runImportJob(
         unchanged: hold.unchanged.length,
         skipped: hold.skipped_reasons.length,
         summary,
+        ...(missingPriceRows(split.rejected).length || priced.size ? { deal_hold: hold } : {}),
       },
       finished_at: new Date().toISOString(),
     });
@@ -734,6 +750,7 @@ export async function runImportJob(
       inserted: hold.inserted.length,
       updated: hold.updated.length,
       unchanged: hold.unchanged.length,
+      ...(priced.size ? { added_now: inserted.length } : {}),
       rejected: hold.skipped_reasons.length,
       held_unconfirmed: unconfirmed.length,
       no_images: inserted.filter(({ row }) => !row.payload?.images?.length).length,
@@ -745,7 +762,7 @@ export async function runImportJob(
     };
   } catch (err) {
     console.error("runImportJob failed", err);
-    await supabase.from("property_import_jobs").update({ status: "failed" }).eq("id", job.id);
+    await supabase.from("property_import_jobs").update({ status: wasDone ? "done" : "failed" }).eq("id", job.id);
     return {
       ok: false,
       error: "הקליטה נעצרה באמצע בגלל תקלה, וחלק מהנכסים אולי כבר נקלטו. כדאי לבדוק ב\"הנכסים שלי\" לפני שמנסים שוב - " +

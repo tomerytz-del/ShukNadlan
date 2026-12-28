@@ -6306,9 +6306,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   @media(max-width:1023.98px){.lv-float .cf-footer{position:static}}   /* השמירה בסוף הטופס, ולא מתחת לכרטיס */
   /* טופס הנכס בנייד מכסה את כל המסך: השיחה היא פס מעליו, אחרת המיקרופון פתוח בלי "סיום" */
   @media(max-width:1023px){
-    html.pf-sheet-open:not(.lv-full) body>.lv-card{z-index:251;inset:0 0 auto;border-width:0 0 1px;border-radius:0;box-shadow:none;padding-top:var(--sa-top,0px)}
-    html.pf-sheet-open:not(.lv-full) body>.lv-card :is(.lv-box,.lv-plus,.lv-note,#lvAdd){display:none}
-    html.pf-sheet-open:not(.lv-full) body>.lv-card:not([data-state=over]) .lv-row{height:64px;overflow:hidden}
+    html:is(.pf-sheet-open,:has(#fxDialog[open])):not(.lv-full) body>.lv-card{z-index:251;inset:0 0 auto;border-width:0 0 1px;border-radius:0;box-shadow:none;padding-top:var(--sa-top,0px)}
+    html:is(.pf-sheet-open,:has(#fxDialog[open])):not(.lv-full) body>.lv-card :is(.lv-box,.lv-plus,.lv-note,#lvAdd){display:none}
+    html:is(.pf-sheet-open,:has(#fxDialog[open])):not(.lv-full) body>.lv-card:not([data-state=over]) .lv-row{height:64px;overflow:hidden}
     html.pf-sheet-open.lv-float #addPropertyForm{top:calc(65px + var(--sa-top,0px));padding-top:0}
   }
   @media(min-width:1024px){
@@ -7967,6 +7967,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .fx-row label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--nv-muted)}
   .fx-row label.is-missing{font-weight:700;color:var(--nv-ink)}
   .fx-row label.is-missing .wn-input{border-color:#B45309}
+  #fxDialog[open]:not(:modal){position:fixed;z-index:240;inset:0;margin:auto;height:fit-content;box-shadow:0 0 0 100vmax rgba(14,26,51,.45)}
+  html:has(#fxDialog[open]):not(.lv-full) body>.lv-card{z-index:251}
+  @media(min-width:1024px){#fxDialog[open]:not(:modal){margin-inline:24px auto}}   /* כרטיס השיחה בפינה השנייה */
+  @media(max-width:1023px){#fxDialog[open]:not(:modal){top:calc(73px + var(--sa-top,0px));max-height:calc(100dvh - 85px - var(--sa-top,0px))}}
   .fx-skip{display:inline-flex;flex-direction:row!important;align-items:center;min-height:44px;font-weight:400}
   .wn-input{width:100%;min-height:44px;border:1px solid var(--nv-chip-line);border-radius:12px;padding:10px 12px;
     font:inherit;font-size:16px;color:var(--nv-ink);background:#fff}
