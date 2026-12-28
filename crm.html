@@ -2441,6 +2441,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   @container proptab (max-width:519px){
     .pc-owner-wa span,.pc-owner-nav span,.pc-owner-act bdi{display:none}
     .pc-call-lbl{display:inline}
+    /* הכפתורים תמיד בשורה אחת: מה שנשבר כשצר הוא שם הבעלים, ולא כפתור הניווט */
+    .pc-owner{flex-wrap:nowrap}
+    .pc-owner-lbl{flex:1 1 0;min-width:0;line-height:1.3;overflow-wrap:break-word}
+    .pc-owner-act{flex:0 0 auto}
     /* ‏**בטלפון מספר המודעה והסטטוס יורדים מתחת לכותרת, בשורה.** עמודת
        הזהות היא `flex:0 0 auto` (ראו ‎.pc-ident‎) ואינה מתכווצת, ולצד בול
        התמונה נשארו לכותרת כ-60px: "דירה / 4 / חדרים / בקינמון," - מילה
@@ -2458,6 +2462,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     .prop-card .pc-hero-link{pointer-events:auto;cursor:pointer}
     .prop-card .pc-hero-eye{display:flex}
   }
+  /* בטלפון "חיוג" יורד ונשאר האייקון (השם הנגיש ב-aria-label), כדי שלשם הבעלים יהיה מקום */
+  @container proptab (max-width:21rem){.pc-call-lbl{display:none}}
   @media(prefers-reduced-motion:reduce){.pc-owner-act{transition:none}}
   /* שני אריחים בלבד (נכס פעיל): האייקון לצד התווית, ושורה נמוכה יותר */
   .prop-card .pc-grid:not(:has(> :nth-child(3))) .pc-tile{flex-direction:row;justify-content:center;gap:8px;min-height:46px;padding:6px 10px;font-size:.9rem}
