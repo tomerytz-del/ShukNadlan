@@ -10137,6 +10137,8 @@ async function pfBioDraft(){
   if (bioEl.value.trim() && !confirm('להחליף את התיאור בניסוח של גבריאלה? אפשר לחזור לטקסט הקודם עד השמירה.')) return;
   const label = btn.textContent;
   btn.disabled = true; btn.textContent = 'גבריאלה מנסחת…';
+  const wait = waitStage(document.getElementById('pfBioWait'), { scene:'write',
+    steps:[[0, 'גבריאלה קוראת את הפרופיל והנכסים שלך'], [4, 'גבריאלה מנסחת'], [30, 'לוקח יותר מהרגיל, עדיין מנסחת']] });
   try {
     const { ok, data } = await edgeCall(SUPABASE_URL + '/functions/v1/bio-draft', {});
     if (!ok || !data.draft){ showToast(BIO_DRAFT_ERRORS[data.error] || heErr(data.error || 'ai_failed')); return; }
@@ -10151,6 +10153,7 @@ async function pfBioDraft(){
     // רשת, או הדקות שאחרי המיזוג לפני שהפונקציה נפרסה (deploy-path)
     showToast(heErr(e));
   } finally {
+    wait.stop();
     btn.disabled = false; btn.textContent = label;
   }
 }
@@ -20165,12 +20168,15 @@ const MKT_ERRORS = {
 };
 
 /** מבקשת נוסח מהשרת. לא שומרת כלום - מחזירה טקסט למסך. */
-async function fetchMarketingCopy(propertyId){
+async function fetchMarketingCopy(propertyId, ctl = new AbortController()){
+  // בלי תקרה, חיבור שנפל היה משאיר את אנימציית הכתיבה לנצח
+  setTimeout(()=> ctl.abort(new DOMException('timeout', 'TimeoutError')), 150000);
   const { data: { session } } = await sb.auth.getSession();
   const res = await fetch(DESCRIPTION_FUNCTION_URL, {
     method:'POST',
     headers: edgeHeaders(session),
     body: JSON.stringify({ property_id: propertyId, mode:'preview' }),
+    signal: ctl.signal,
   });
   const data = await res.json().catch(()=> ({}));
   if (!res.ok || data.error){
@@ -20180,6 +20186,34 @@ async function fetchMarketingCopy(propertyId){
       : base);
   }
   return data;
+}
+
+/* אנימציית ההמתנה (assets/wait-stage.js). נטענת כשצריך אותה ולא עם הדף: עד שהיא מגיעה, או אם
+   לא הגיעה, מוצגת שורת טקסט, והפעולה עצמה אינה מחכה לה */
+function waitStage(host, opts){
+  if (window.WaitStage) return WaitStage.start(host, opts);
+  let live = null, stopped = false, text = '';
+  host.textContent = opts.steps[0][1] + '…';
+  if (window.crmNeed) crmNeed('wait').then(()=>{
+    if (stopped || !window.WaitStage) return;
+    live = WaitStage.start(host, opts);
+    if (text) live.step(text);
+  }, ()=>{});
+  return {
+    step: t =>{ text = t; if (live) live.step(t); else if (t) host.textContent = t; },
+    stop: ()=>{ stopped = true; if (live) live.stop(); else host.textContent = ''; },
+  };
+}
+// 10 עד 40 שניות ביומן (28.12.2026). השלבים לפי הזמן שעבר: השרת אינו מדווח התקדמות
+function mktWritingStart(host, p){
+  return waitStage(host, {
+    scene:'write',
+    chips:[p.property_type, Number(p.rooms) > 0 ? `${p.rooms} חד׳` : '', Number(p.size_sqm) > 0 ? `${p.size_sqm} מ״ר` : '',
+      p.city, Number(p.price) > 0 ? shekel(p.price) : ''],
+    steps:[[0, 'קוראים את נתוני הנכס'], [4, 'כותבים את התיאור'], [14, 'כותבים גם פוסט לרשתות'],
+      [24, 'עוד רגע, זה כמעט כאן'], [45, 'לוקח יותר מהרגיל, עדיין כותבים']],
+    usual:'בדרך כלל עד 40 שניות',
+  }).stop;
 }
 
 /* מצב התיאור של נכס, בשפה אחת לכרטיס ולטופס. הסדר הוא סדר הדחיפות: נכס בלי
@@ -20240,9 +20274,12 @@ document.getElementById('npGenDesc').addEventListener('click', async ()=>{
   const btn = document.getElementById('npGenDesc');
   const hint = document.getElementById('npGenDescHint');
   const original = btn.textContent;
+  const propertyId = editingPropertyId;
+  const stopWait = mktWritingStart(document.getElementById('npGenDescWait'), propRowById(propertyId) || {});
   btn.disabled = true; btn.textContent = 'כותב…';
   try{
-    const data = await fetchMarketingCopy(editingPropertyId);
+    const data = await fetchMarketingCopy(propertyId);
+    if (editingPropertyId !== propertyId) return;   // הטופס כבר על נכס אחר
     document.getElementById('npMarketingDescription').value = data.marketing_description || '';
     // טקסט פוסט שנכתב ביד לא נדרס גם כאן: המערכת משלימה מה שחסר.
     const postField = document.getElementById('npPostText');
@@ -20250,9 +20287,11 @@ document.getElementById('npGenDesc').addEventListener('click', async ()=>{
     hint.className = 'mkt-note warn';
     hint.textContent = 'נוסח חדש נכתב מהנתונים העדכניים. אפשר לערוך אותו - הוא נשמר רק בלחיצה על "שמירת שינויים".';
   } catch(err){
+    if (editingPropertyId !== propertyId) return;
     hint.className = 'mkt-note warn';
     hint.textContent = heErr(err);
   } finally {
+    stopWait();
     btn.disabled = false; btn.textContent = original;
   }
 });
@@ -20261,56 +20300,80 @@ document.getElementById('npGenDesc').addEventListener('click', async ()=>{
 
 let mktProperty = null;
 let mktAgentId = null;
+let mktRun = 0;            // בקשה שהחלון שלה נסגר או הוחלף אינה כותבת לחלון של נכס אחר
+let mktStopWait = null;
+let mktAbort = null;
+let mktHasDraft = false;   // יש כבר נוסח בשדות: ביטול של "נוסח נוסף" חוזר אליו
+
+function mktSetWriting(property){
+  mktStopWait?.(); mktStopWait = null;
+  document.querySelector('.mktcopy-card').classList.toggle('is-writing', !!property);
+  document.getElementById('mktClose').textContent = property ? 'ביטול' : 'סגירה';
+  if (property) mktStopWait = mktWritingStart(document.getElementById('mktWait'), property);
+}
+
+// כותבת נוסח לתוך החלון הפתוח. מחזירה את השגיאה, או null
+async function mktWriteInto(property){
+  const run = ++mktRun;
+  mktSetWriting(property);
+  let data = null, error = null;
+  mktAbort = new AbortController();
+  try { data = await fetchMarketingCopy(property.id, mktAbort); } catch(err){ error = err; }
+  if (run !== mktRun) return null;
+  mktSetWriting(null);
+  if (error) return error;
+  document.getElementById('mktDesc').value = data.marketing_description || '';
+  document.getElementById('mktPost').value = data.post_text || '';
+  mktHasDraft = true;
+  document.getElementById('mktHint').textContent = (property.marketing_description || '').trim()
+    ? 'הנוסח נכתב מהנתונים העדכניים של הנכס. שמירה תחליף את התיאור והפוסט הקיימים.'
+    : 'הנוסח נכתב מנתוני הנכס. אפשר לערוך אותו לפני השמירה.';
+  revealIn(document.querySelector('.mktcopy-card .pm-body'));
+  return null;
+}
 
 async function openMarketingCopy(property, btn, agentId){
   const original = actionLabel(btn);
   if (btn){ btn.disabled = true; setActionLabel(btn, 'כותב…'); }
-  try{
-    const data = await fetchMarketingCopy(property.id);
-    mktProperty = property;
-    mktAgentId = agentId;
-    document.getElementById('mktFacts').textContent =
-      [`מודעה #${property.listing_number ?? '-'}`, property.title, shekel(property.price)].filter(Boolean).join(' · ');
-    document.getElementById('mktDesc').value = data.marketing_description || '';
-    document.getElementById('mktPost').value = data.post_text || '';
-    const hasExisting = Boolean((property.marketing_description || '').trim());
-    document.getElementById('mktHint').textContent = hasExisting
-      ? 'הנוסח נכתב מהנתונים העדכניים של הנכס. שמירה תחליף את התיאור והפוסט הקיימים.'
-      : 'הנוסח נכתב מנתוני הנכס. אפשר לערוך אותו לפני השמירה.';
-    document.getElementById('mktModal').style.display = 'flex';
-    document.body.style.overflow = 'hidden';
-  } catch(err){
-    showToast(heErr(err));
-  } finally {
-    if (btn){ btn.disabled = false; setActionLabel(btn, original); }
-  }
+  mktProperty = property;
+  mktAgentId = agentId;
+  mktHasDraft = false;
+  document.getElementById('mktFacts').textContent =
+    [`מודעה #${property.listing_number ?? '-'}`, property.title, shekel(property.price)].filter(Boolean).join(' · ');
+  document.getElementById('mktModal').style.display = 'flex';
+  document.body.style.overflow = 'hidden';
+  document.getElementById('mktClose').focus({ preventScroll:true });
+  const error = await mktWriteInto(property);
+  if (error){ closeMarketingCopy(); showToast(heErr(error)); }
+  if (btn){ btn.disabled = false; setActionLabel(btn, original); }
 }
 
+// עצירת הכתיבה: הבקשה מבוטלת, ולכן גם הכפתור בכרטיס משתחרר מיד
+function mktStopWriting(){
+  mktRun++;
+  mktAbort?.abort();
+  mktSetWriting(null);
+}
 function closeMarketingCopy(){
+  mktStopWriting();
   document.getElementById('mktModal').style.display = 'none';
   document.body.style.overflow = '';
   mktProperty = null;
 }
 
-document.getElementById('mktClose').addEventListener('click', closeMarketingCopy);
+document.getElementById('mktClose').addEventListener('click', ()=>{
+  if (mktStopWait && mktHasDraft) mktStopWriting(); else closeMarketingCopy();
+});
 document.getElementById('mktModal').addEventListener('click', (e)=>{
-  if (e.target.id === 'mktModal') closeMarketingCopy();
+  // בזמן הכתיבה נגיעה ברקע לא סוגרת: הנוסח היה הולך לאיבוד. יש כפתור "ביטול"
+  if (e.target.id === 'mktModal' && !mktStopWait) closeMarketingCopy();
 });
 
-document.getElementById('mktRegen').addEventListener('click', async (e)=>{
+document.getElementById('mktRegen').addEventListener('click', async ()=>{
   if (!mktProperty) return;
-  const btn = e.currentTarget;
-  const original = btn.textContent;
-  btn.disabled = true; btn.textContent = 'כותב…';
-  try{
-    const data = await fetchMarketingCopy(mktProperty.id);
-    document.getElementById('mktDesc').value = data.marketing_description || '';
-    document.getElementById('mktPost').value = data.post_text || '';
-  } catch(err){
-    showToast(heErr(err));
-  } finally {
-    btn.disabled = false; btn.textContent = original;
-  }
+  const error = await mktWriteInto(mktProperty);
+  // בתוך החלון ולא ב-toast, שנשאר מאחוריו. הנוסח הקודם נשאר בשדות
+  if (error) document.getElementById('mktHint').textContent = heErr(error);
 });
 
 document.getElementById('mktSave').addEventListener('click', async (e)=>{
@@ -20318,16 +20381,17 @@ document.getElementById('mktSave').addEventListener('click', async (e)=>{
   const desc = document.getElementById('mktDesc').value.trim();
   if (!desc){ showToast('אין מה לשמור - התיאור ריק'); return; }
   const btn = e.currentTarget;
+  const property = mktProperty;
   const original = btn.textContent;
   btn.disabled = true; btn.textContent = 'שומר…';
   const { error } = await sb.from('properties').update({
     marketing_description: desc,
     post_text: document.getElementById('mktPost').value.trim() || null,
-  }).eq('id', mktProperty.id);
+  }).eq('id', property.id);
   btn.disabled = false; btn.textContent = original;
   if (error){ showToast('שגיאה בשמירה: ' + heErr(error)); return; }
   const agentId = mktAgentId;
-  closeMarketingCopy();
+  if (mktProperty === property) closeMarketingCopy();   // בינתיים אולי נפתח נכס אחר
   showToast('התיאור השיווקי נשמר ומוצג בדף הנכס');
   if (agentId) await loadProperties(agentId);
 });
@@ -20412,6 +20476,50 @@ const VIDEO_POLL_MS = 5000;
 // ‏30 דקות: רבע שעה שבה הבקשה עשויה להמתין ל-Grok, ועוד הפקה בגיבוי.
 const VIDEO_POLL_TIMEOUT_MS = 30 * 60 * 1000;
 
+/* "הסרטון בהפקה": התמונות של הנכס מתחלפות עד שהסרטון מוכן, ואז הוא מתנגן באותו חלון.
+   סגירה אינה עוצרת כלום: ההפקה בשרת, וההתראה תגיע. */
+function openVideoWait(property){
+  const dlg = document.createElement('dialog');
+  dlg.className = 'ps-dialog';
+  dlg.setAttribute('aria-label', 'הסרטון בהפקה');
+  dlg.innerHTML = `<div style="padding:18px 18px 22px;overflow:auto">
+    <h3 class="vw-title" style="margin:0 0 4px;font-size:1.1rem">🎬 הסרטון בהפקה</h3>
+    <p class="vw-note mkt-note" style="margin:0;font-size:.85rem">אפשר לסגור ולהמשיך לעבוד. ההפקה ממשיכה, ותישלח התראה כשהסרטון יהיה מוכן.</p>
+    <div class="vw-host"></div>
+    <button type="button" class="btn btn-ghost vw-close" style="width:100%;margin-top:14px">סגירה</button>
+  </div>`;
+  const host = dlg.querySelector('.vw-host');
+  const wait = waitStage(host, {
+    scene:'film',
+    images:(property.images || []).filter(u => typeof u === 'string'),
+    steps:[[0, 'הבקשה התקבלה'], [6, 'מפיקים סרטון מהתמונות של הנכס'], [600, 'לוקח יותר מהרגיל, ההפקה ממשיכה']],
+    usual:'בדרך כלל כמה דקות',
+  });
+  dlg.querySelector('.vw-close').addEventListener('click', ()=> dlg.close());
+  dlg.addEventListener('close', ()=> wait.stop());
+  removeOnClose(dlg);
+  document.body.appendChild(dlg);
+  dlg.showModal();
+  return {
+    step: t => wait.step(t),
+    close: ()=>{ if (dlg.open) dlg.close(); },
+    // מחזירה true כשהחלון עוד פתוח ומציג את הסרטון
+    done: url =>{
+      if (!dlg.open) return false;
+      if (!url){ dlg.close(); return false; }
+      wait.stop();
+      dlg.querySelector('.vw-title').textContent = '🎬 הסרטון מוכן';
+      dlg.querySelector('.vw-note').textContent = 'הוא כבר מוצמד לנכס ומוצג בדף שלו.';
+      const v = document.createElement('video');
+      v.controls = true; v.playsInline = true; v.src = url;
+      v.style.cssText = 'display:block;max-width:100%;max-height:56dvh;margin:12px auto 0;border-radius:14px;background:#000';
+      host.appendChild(v);
+      revealIn(host);
+      return true;
+    },
+  };
+}
+
 async function produceMarketingVideo(property, btn, agentId){
   const isMid = currentAgent?.tier === 'mid';
   const price = isMid ? priceOf('property_video_price_mid', 25) : 0;
@@ -20480,7 +20588,6 @@ async function produceMarketingVideo(property, btn, agentId){
     jobId = data.job_id;
     // חיוב יצא - היתרה שעל המסך צריכה לדעת מיד, כמו בקידום
     if (data.amount_charged > 0) await refreshAgentBalance();
-    showToast('הסרטון בהפקה, תישלח התראה כשיהיה מוכן. אפשר לסגור את החלון');
   } catch(err){
     console.error(err);
     showToast('שגיאת רשת - נסו שוב');
@@ -20488,12 +20595,15 @@ async function produceMarketingVideo(property, btn, agentId){
     return;
   }
 
+  const wait = openVideoWait(property);
+
   // ---- מעקב ----
   // כישלון מזכה את הארנק אוטומטית בצד השרת, ולכן גם כאן מרעננים את היתרה.
   const started = Date.now();
   const poll = async ()=>{
     if (Date.now() - started > VIDEO_POLL_TIMEOUT_MS){
       btn.disabled = false; setActionLabel(btn, original);
+      wait.close();
       showToast('ההפקה נמשכת יותר מהצפוי - היא ממשיכה ברקע. רעננו את הדף בעוד כמה דקות');
       return;
     }
@@ -20502,7 +20612,8 @@ async function produceMarketingVideo(property, btn, agentId){
     if (error || !row){ setTimeout(poll, VIDEO_POLL_MS); return; }
 
     if (row.status === 'done'){
-      showToast('הסרטון מוכן והוצמד לנכס 🎬');
+      const watching = wait.done(row.result_url);
+      if (!watching) showToast('הסרטון מוכן והוצמד לנכס 🎬');
       await loadProperties(agentId);
       // הטופס של אותו נכס פתוח ועוד אין בו סרטון: מציגים את החדש. לא באמצע שמירה
       const ready = propRowById(property.id)?.video_url;
@@ -20515,6 +20626,7 @@ async function produceMarketingVideo(property, btn, agentId){
     }
     if (row.status === 'failed'){
       btn.disabled = false; setActionLabel(btn, original);
+      wait.close();
       showToast(price > 0
         ? 'ההפקה נכשלה - החיוב הוחזר לארנק. אפשר לנסות שוב'
         : 'ההפקה נכשלה - לא נוצלה מכסה. אפשר לנסות שוב');
@@ -20529,6 +20641,9 @@ async function produceMarketingVideo(property, btn, agentId){
       : (row.status === 'generating_clips' && row.clips_total) ? `מפיק… ${row.clips_done}/${row.clips_total}`
       : 'בהפקה…';
     setActionLabel(btn, label);
+    wait.step(row.status === 'merging' ? 'מחברים את הסצנות'
+      : row.status === 'uploading' ? 'שומרים את הסרטון'
+      : (row.status === 'generating_clips' && row.clips_total) ? `מפיקים סצנות: ${row.clips_done} מתוך ${row.clips_total}` : '');
     setTimeout(poll, VIDEO_POLL_MS);
   };
   setTimeout(poll, VIDEO_POLL_MS);

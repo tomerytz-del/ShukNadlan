@@ -240,7 +240,10 @@
     '.pe-foot .pe-save,.pe-ai-row .pe-save{background:#1c3a5e;border-color:#1c3a5e;color:#fff}',
     '.pe-tools .pe-ai-btn{border-color:#7c3aed;color:#5b21b6}',
     '.pe-tools .pe-ai-btn small{font-weight:700;font-size:.7rem;background:#ede9fe;border-radius:6px;padding:1px 5px;margin-inline-start:4px}',
-    '.pe-wait{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(15,23,42,.6);color:#fff;font-weight:700;font-size:.9rem;padding:16px;text-align:center}',
+    '.pe-wait{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:4px;overflow:hidden;background:rgba(15,23,42,.5);color:#fff;font-weight:700;font-size:.9rem;padding:16px;text-align:center}',
+    '.pe-wait small{font-weight:400;font-variant-numeric:tabular-nums}',
+    '@media (prefers-reduced-motion:no-preference){html:not(.a11y-nomotion) .pe-wait::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent 30%,rgba(255,255,255,.38) 50%,transparent 70%);animation:peSweep 1.8s cubic-bezier(.77,0,.175,1) infinite alternate}}',
+    '@keyframes peSweep{from{transform:translateX(-70%)}to{transform:translateX(70%)}}',
     '.pe-ai{padding:8px 14px 0}',
     '.pe-ai p{margin:0 0 8px;font-size:.8rem;color:#475569;line-height:1.5}',
     '.pe-ai-row{display:flex;flex-wrap:wrap;gap:6px}',
@@ -384,9 +387,18 @@
           var w = document.createElement('div');
           w.className = 'pe-wait';
           w.setAttribute('role', 'status');
-          w.textContent = text;
+          var label = document.createElement('div');
+          label.textContent = text;
+          // מונה שניות: ההוכחה שהפעולה לא נתקעה (docs/wait-stage.md)
+          var time = document.createElement('small');
+          time.setAttribute('aria-hidden', 'true');
+          w.appendChild(label); w.appendChild(time);
           stage.appendChild(w);
-          return function () { w.remove(); };
+          var t0 = Date.now();
+          var tick = function () { time.textContent = Math.floor((Date.now() - t0) / 1000) + ' שנ׳'; };
+          tick();
+          var timer = global.setInterval(tick, 1000);
+          return function () { global.clearInterval(timer); w.remove(); };
         }
 
         function fitView(src) {
