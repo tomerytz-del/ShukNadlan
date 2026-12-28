@@ -1603,7 +1603,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
      עם חמישה שדות: בחלון נמוך נראה ממנו רק האמצע, בלי הכותרת ובלי כפתור
      השליחה. לכן השכבה גוללת, ו-‏margin:auto על הכרטיס — ולא רק
      ‏align-items:center — כי מרכוז בלבד חותך את הקצה העליון גם כשיש גלילה.
-     הכרטיסים שמנהלים גובה בעצמם (‏.mkt-card‏, .wa-card‏, .tour-card) לא
+     הכרטיסים שמנהלים גובה בעצמם (‏.mktcopy-card‏, .wa-card‏, .tour-card) לא
      מושפעים: הם לעולם לא גבוהים מהשכבה. */
   /* ‏`inset:0` עם viewport-fit=cover מגיע עד קצה המסך ממש, ולכן הריפוד
      הוא מה שמרחיק את הכרטיס מסרגלי המערכת. ראו ‎--sa-*‎. */
@@ -1652,7 +1652,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .dup-note{font-size:.82rem;color:var(--ink-soft);line-height:1.6;margin:0}
   .dup-actions{flex-direction:column}
   .dup-actions .dup-cancel{color:var(--ink-soft)}
-  .pm-actions{display:flex;gap:8px;margin-top:16px}
+  .pm-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
   .pm-actions .btn{flex:1}
   .pm-actions .btn:disabled{opacity:.45;cursor:not-allowed}
 
@@ -1692,11 +1692,14 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .mkt-btn:disabled{opacity:.5;cursor:not-allowed}
   .mkt-note{font-size:.72rem;color:var(--ink-soft);line-height:1.45;flex:1;min-width:160px}
   .mkt-note.warn{color:var(--gold-dark);font-weight:700}
-  .mkt-card{max-width:600px;display:flex;flex-direction:column;max-height:92vh}
-  .mkt-card .pm-body{overflow:auto}
+  /* לא ‎.mkt-card‎: זה השם של כרטיסי השווקים בהמשך הקובץ, והם דרסו כאן את הרקע ואת הפריסה */
+  .mktcopy-card{max-width:600px;display:flex;flex-direction:column;max-height:92vh}
+  .mktcopy-card .pm-body{overflow:auto}
+  /* אפליקציה מותקנת ישנה מזריקה את ההערה הזו לתגית המסלול בכותרת ושוברת אותה. בגרסה החדשה זה ב-native-bridge.js */
+  header.crm [data-shuk-pay-note]{display:none !important}
   .mkt-facts{font-size:.78rem;color:var(--ink-soft);background:var(--paper-raised);border:1.5px solid var(--line);border-radius:var(--radius-sm);padding:9px 11px;margin-bottom:12px;line-height:1.5}
   .mkt-label{font-size:.74rem;font-weight:800;color:var(--ink);margin:10px 0 4px}
-  .mkt-card textarea{width:100%;font:inherit;font-size:.85rem;line-height:1.6;padding:10px 12px;border:1.5px solid var(--line);border-radius:var(--radius-sm);background:#fff;resize:vertical}
+  .mktcopy-card textarea{width:100%;font:inherit;font-size:.85rem;line-height:1.6;padding:10px 12px;border:1.5px solid var(--line);border-radius:var(--radius-sm);background:#fff;resize:vertical}
 
   /* ---------- בורר הנכס לשיתוף בוואטסאפ ----------
      רשימה קצרה ומטרה אחת: להגיע מ"אני רוצה לשלוח את הנכס" ללחיצה אחת.
@@ -13335,7 +13338,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
      שני הכפתורים אינם סימטריים בכוונה — "שמירה לנכס" היא הפעולה היחידה
      שנוגעת במודעה, וכל השאר יוצא מכאן בלי לשנות דבר. -->
 <div class="pm-overlay" id="mktModal" role="dialog" aria-modal="true" aria-labelledby="mktTitle" style="display:none">
-  <div class="pm-card mkt-card">
+  <div class="pm-card mktcopy-card">
     <div class="pm-title" id="mktTitle">הצעת תיאור שיווקי</div>
     <div class="pm-body">
       <div class="mkt-facts" id="mktFacts"></div>
