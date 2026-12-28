@@ -2270,6 +2270,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     border:1.5px solid var(--navy,var(--teal))}
   .pc-send{flex:1 1 auto;background:var(--navy,var(--teal));color:#fff;font-size:1rem}
   .pc-send:hover{background:var(--navy-2,#2c5a8c)}
+  .pc-send,.pc-page{transition:transform .12s ease,background-color .12s ease}
+  .pc-send:active,.pc-page:active{transform:scale(.98)}
   .pc-page{display:none;flex:0 0 auto;background:var(--surface,#fff);color:var(--navy,var(--teal));font-size:.88rem;
     border-color:var(--edge,var(--line))}
   .pc-page:hover{border-color:var(--navy,var(--teal))}
@@ -2295,8 +2297,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .pc-group-body[hidden],.prop-card .pc-col-side[hidden]{display:none}
   .pc-chip.pc-row{width:100%;box-sizing:border-box;display:flex;align-items:center;gap:11px;min-height:50px;padding:6px 10px;
     border:1.5px solid transparent;border-radius:12px;background:var(--surface,#fff);color:var(--txt,var(--ink));
-    font-family:inherit;text-align:start;text-decoration:none;cursor:pointer;transition:border-color .12s ease}
+    font-family:inherit;text-align:start;text-decoration:none;cursor:pointer;transition:border-color .12s ease,transform .12s ease}
   .pc-row:hover{border-color:var(--navy,var(--teal))}
+  .pc-chip.pc-row:active:not(:disabled){transform:scale(.985)}
   .pc-row:disabled{opacity:.55;cursor:not-allowed}
   /* היריד: מילוי מלא לקריאה לפעולה, ורך כשהנכס כבר בפנים */
   .pc-chip.pc-row.pc-fair{background:#C8102E;color:#fff}
@@ -2321,14 +2324,30 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .pc-level-opts button[aria-pressed="true"]{background:var(--navy,var(--teal));color:#fff;cursor:default}
   .pc-level-opts button:disabled{opacity:.5;cursor:not-allowed}
   .pc-level-note{margin:6px 2px 0;font-size:.78rem;line-height:1.45;color:#475569}
-  @media(prefers-reduced-motion:reduce){.pc-group-chev,.pc-chip.pc-row{transition:none}}
+  @media(prefers-reduced-motion:reduce){.pc-group-chev,.pc-chip.pc-row,.pc-send,.pc-page{transition:none}.pc-chip.pc-row:active:not(:disabled),.pc-send:active,.pc-page:active{transform:none}}
 
   /* ---------- החלון "שליחה ללקוח/ה" (openPropertySend, crm-properties.js) ----------
      בטלפון גיליון מלמטה, במחשב חלון במרכז. */
   .ps-dialog{width:min(460px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:0;border-radius:22px;overflow:hidden;
     background:#fff;color:#0f172a;box-shadow:0 24px 60px rgba(14,26,51,.25);font-family:inherit}
-  .ps-dialog[open]{display:flex;flex-direction:column}
+  .ps-dialog{flex-direction:column}   /* גם בזמן היציאה, כש-[open] כבר ירד */
+  .ps-dialog[open]{display:flex}
   .ps-dialog::backdrop{background:rgba(12,26,44,.55)}
+  /* תנועה (הסקיל animate): במחשב נכנס במרכז, בטלפון עולה מלמטה ויורד חזרה. ו-removeOnClose
+     ב-crm.js ממתין ליציאה; בדפדפן שאינו תומך בה (אייפון) הסגירה מיידית, כמו קודם */
+  .ps-dialog,.ps-dialog::backdrop{transition:opacity .2s var(--ease-out,ease-out),transform .2s var(--ease-out,ease-out)}
+  /* יציאה רק כשגם overlay עובר מעבר: בלעדיו החלון יוצא מהשכבה העליונה מיד ומצויר לרגע בתחתית הדף */
+  @supports (overlay:auto) and (transition-behavior:allow-discrete){
+    .ps-dialog,.ps-dialog::backdrop{transition:opacity .2s var(--ease-out,ease-out),transform .2s var(--ease-out,ease-out),display .2s allow-discrete,overlay .2s allow-discrete}
+  }
+  .ps-dialog:not([open]){opacity:0;transform:scale(.97);pointer-events:none}
+  .ps-dialog:not([open])::backdrop{opacity:0}
+  @starting-style{
+    .ps-dialog[open]{opacity:0;transform:scale(.97)}
+    .ps-dialog[open]::backdrop{opacity:0}
+  }
+  .ps-main,.ps-way span,.ps-close,.ps-go a{transition:transform .12s var(--ease-out,ease-out)}
+  .ps-main:active:not(:disabled),.ps-way:active span,.ps-close:active,.ps-go a:active{transform:scale(.96)}
   .ps-head{flex:none;display:flex;align-items:center;gap:10px;padding:14px 18px 8px}
   .ps-head h2,.ps-body h3{font-family:inherit}
   .ps-head h2{flex:1;margin:0;font-size:1.2rem;font-weight:700;outline:none}
@@ -2374,6 +2393,14 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .ps-close:focus-visible,.ps-way:focus-visible,.ps-name:focus-visible,.ps-go a:focus-visible{outline:2px solid #1C3A5E;outline-offset:2px}
   @media (max-width:560px){
     .ps-dialog{width:100%;max-width:100%;margin:auto 0 0;border-radius:22px 22px 0 0;max-height:88dvh}
+    .ps-dialog[open]{transition-duration:.3s;transition-timing-function:var(--ease-drawer,ease-out)}
+    .ps-dialog:not([open]){opacity:1;transform:translateY(100%)}
+    @starting-style{.ps-dialog[open]{opacity:1;transform:translateY(100%)}}
+  }
+  @media (prefers-reduced-motion:reduce){
+    .ps-dialog:not([open]){opacity:0;transform:none}
+    @starting-style{.ps-dialog[open]{opacity:0;transform:none}}
+    .ps-main:active:not(:disabled),.ps-way:active span,.ps-close:active,.ps-go a:active{transform:none}
   }
 
   /* ==========================================================================
@@ -2424,7 +2451,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     padding:3px 11px;border-radius:999px;text-decoration:none;
     border:1.5px solid var(--edge,var(--line));background:var(--surface,#fff);
     color:var(--navy,var(--teal));font-size:.76rem;font-weight:800;line-height:1.5;
-    white-space:nowrap;transition:border-color .12s ease,box-shadow .12s ease}
+    white-space:nowrap;transition:border-color .12s ease,box-shadow .12s ease,transform .12s ease}
   /* ‏tabular-nums ו-ltr: מספר טלפון הוא רצף ספרות שנקרא משמאל לימין גם
      בשורה עברית, וספרות ברוחב אחיד נקראות בקבוצות. */
   .pc-owner-act bdi{direction:ltr;font-variant-numeric:tabular-nums;letter-spacing:.01em}
@@ -2433,6 +2460,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .pc-call-lbl{display:none}
   .pc-owner-lbl b{color:var(--txt,var(--ink));font-weight:700}
   .pc-owner-act:hover{border-color:currentColor;box-shadow:0 2px 8px rgba(15,52,53,.1)}
+  .pc-owner-act:active{transform:scale(.95)}
   .pc-owner-act:focus-visible{outline:2px solid var(--navy,var(--teal));outline-offset:2px}
   .pc-owner-wa{color:#2A5B36;border-color:#CFE3D5;background:#E4F0E7}
   /* ברוחב טלפון השורה היא "בעלים: <שם> · <מספר> · וואטסאפ" והיא נשברת
@@ -2441,6 +2469,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   @container proptab (max-width:519px){
     .pc-owner-wa span,.pc-owner-nav span,.pc-owner-act bdi{display:none}
     .pc-call-lbl{display:inline}
+    /* הכפתורים תמיד בשורה אחת: מה שנשבר כשצר הוא שם הבעלים, ולא כפתור הניווט */
+    .pc-owner{flex-wrap:nowrap}
+    .pc-owner-lbl{flex:1 1 0;min-width:0;line-height:1.3;overflow-wrap:break-word}
+    .pc-owner-act{flex:0 0 auto}
     /* ‏**בטלפון מספר המודעה והסטטוס יורדים מתחת לכותרת, בשורה.** עמודת
        הזהות היא `flex:0 0 auto` (ראו ‎.pc-ident‎) ואינה מתכווצת, ולצד בול
        התמונה נשארו לכותרת כ-60px: "דירה / 4 / חדרים / בקינמון," - מילה
@@ -2458,7 +2490,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     .prop-card .pc-hero-link{pointer-events:auto;cursor:pointer}
     .prop-card .pc-hero-eye{display:flex}
   }
-  @media(prefers-reduced-motion:reduce){.pc-owner-act{transition:none}}
+  /* בטלפון "חיוג" יורד ונשאר האייקון (השם הנגיש ב-aria-label), כדי שלשם הבעלים יהיה מקום */
+  @container proptab (max-width:21rem){.pc-call-lbl{display:none}}
+  @media(prefers-reduced-motion:reduce){.pc-owner-act{transition:none}.pc-owner-act:active{transform:none}}
   /* שני אריחים בלבד (נכס פעיל): האייקון לצד התווית, ושורה נמוכה יותר */
   .prop-card .pc-grid:not(:has(> :nth-child(3))) .pc-tile{flex-direction:row;justify-content:center;gap:8px;min-height:46px;padding:6px 10px;font-size:.9rem}
   @container proptab (min-width:520px){
@@ -9859,6 +9893,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             </div>
           </div>
           <div class="img-preview" id="npVideoPreview"></div>
+          <!-- הפקה מהתמונות כשאין סרטון (renderVideoAi) -->
+          <div id="npVideoAi" style="margin-top:10px" hidden></div>
         </div>
         <div class="field"><label for="npVideoUrl">או קישור לסרטון חיצוני (YouTube / Vimeo)</label>
           <input type="url" id="npVideoUrl" dir="ltr" placeholder="https://www.youtube.com/watch?v=…">
