@@ -77,7 +77,7 @@ body.a3-inline .a3-lab .card{font-size:12px;padding:3px 8px;border-radius:10px}
 body.a3-inline .a3-lab .card small{font-size:10.5px}
 body.a3-inline .a3-lab.site .card{font-size:13.5px}
 /* סיכות במסגרת: עיגול עם סמל הקטגוריה על הנקודה. הנבחרת חוזרת להיות תווית רגילה עם כרטיס */
-body.a3-inline .a3-lab.site{z-index:2}
+body.a3-pins .a3-lab.site{z-index:2}
 .a3-lab.sel{z-index:3}
 .a3-lab.pinm .dot{pointer-events:auto;cursor:pointer;position:relative}
 .a3-lab.pinm.sel .dot{font-size:0}
@@ -87,7 +87,43 @@ body.a3-inline .a3-lab.site{z-index:2}
 .a3-lab.pinm:not(.sel) .dot::after{content:"";position:absolute;inset:-8px}
 /* width:max-content - בלי זה רוחב הכרטיס נגזר מהמרחק לקצה הימני, וסיכה בצד נהיית טור של מילה בשורה */
 .a3-lab.pinm.sel .card{font-size:13px;white-space:normal;width:max-content;max-width:210px}
-body.a3-inline .a3-credit{background:rgba(255,253,247,.85);padding:1px 6px;border-radius:6px;color:var(--ink)}
+body.a3-pins .a3-credit{background:rgba(255,253,247,.85);padding:1px 6px;border-radius:6px;color:var(--ink)}
+/* המסך המלא: שורת קטגוריות אחת שנגללת לרוחב, ורשימת המקומות - לוח בצד במחשב, מגירה מתקפלת בטלפון */
+body.a3-pins .a3-chips{flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;scrollbar-width:none;padding:0 12px;right:56px;pointer-events:auto}
+body.a3-pins .a3-chips::-webkit-scrollbar{display:none}
+body.a3-pins .a3-chip{flex:none}
+.a3-panel{position:fixed;top:0;bottom:0;left:0;width:320px;background:#fffdf7;border-right:1px solid #ddd3c0;display:flex;flex-direction:column;box-shadow:4px 0 18px rgba(0,0,0,.08)}
+.a3-panel[hidden]{display:none}
+.a3-panel-h{box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:52px;padding:8px 16px;border:0;border-bottom:1px solid #e6dfd0;background:none;font:800 15px Heebo,Arial,sans-serif;color:var(--ink);text-align:start;cursor:default}
+.a3-panel-h .ar{display:none}
+.a3-prows{flex:1;overflow-y:auto;overscroll-behavior:contain}
+.a3-prow{box-sizing:border-box;display:flex;align-items:center;gap:11px;width:100%;min-height:54px;padding:6px 14px;border:0;border-bottom:1px solid #efe9db;border-inline-start:4px solid transparent;background:none;font:inherit;color:inherit;text-align:start;cursor:pointer}
+.a3-prow:hover{background:rgba(15,118,110,.06)}
+.a3-prow[aria-pressed="true"]{background:rgba(15,118,110,.12);border-inline-start-color:var(--c)}
+.a3-prow .ic{flex:none;width:34px;height:34px;border-radius:50%;border:2px solid var(--c);background:#fff;display:flex;align-items:center;justify-content:center;font-size:16px;line-height:1}
+.a3-prow .nm{flex:1;min-width:0}
+.a3-prow .nm b{display:block;font-size:14px;line-height:1.25}
+.a3-prow .nm small{display:block;font-size:11.5px;color:var(--muted)}
+.a3-prow .mn{flex:none;font-size:13px;font-weight:700;white-space:nowrap}
+body.a3-haspanel #a3Stage{left:320px}
+body.a3-haspanel .a3-chips{left:320px}
+body.a3-haspanel .a3-tag,body.a3-haspanel .a3-hint{left:calc(50% + 160px)}
+body.a3-haspanel .a3-credit{left:328px}
+@media (max-width:760px){
+  .a3-panel{top:auto;width:auto;right:0;height:40vh;border-right:0;border-top:1px solid #ddd3c0;border-radius:16px 16px 0 0;box-shadow:0 -6px 20px rgba(0,0,0,.14)}
+  .a3-panel-h{cursor:pointer}
+  .a3-panel-h .ar{display:block;transition:transform .2s}
+  body.a3-panel-min .a3-panel{height:52px}
+  body.a3-panel-min .a3-panel-h .ar{transform:rotate(180deg)}
+  body.a3-panel-min .a3-prows{display:none}
+  body.a3-haspanel{--pb:40vh}
+  body.a3-haspanel.a3-panel-min{--pb:52px}
+  body.a3-haspanel #a3Stage{left:0;bottom:var(--pb)}
+  body.a3-haspanel .a3-chips{left:0}
+  body.a3-haspanel .a3-tag{left:50%;bottom:calc(var(--pb) + 24px)}
+  body.a3-haspanel .a3-credit{left:8px;bottom:calc(var(--pb) + 2px)}
+  body.a3-haspanel .a3-hint{display:none}
+}
 /* העורך: לוח בצד במחשב, מגירה תחתונה בטלפון */
 .a3-edit{position:fixed;top:0;bottom:0;left:0;width:340px;background:#fffdf7;border-right:1px solid #ddd3c0;display:flex;flex-direction:column;box-shadow:4px 0 18px rgba(0,0,0,.08)}
 .a3-edit[hidden]{display:none}
@@ -132,6 +168,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <div id="a3Stage"><div id="a3Labs"></div></div>
 <div class="a3-chips" id="a3Chips" hidden></div>
 <button type="button" class="a3-close" id="a3Close" aria-label="סגירה">✕</button>
+<aside class="a3-panel" id="a3Panel" hidden aria-label="מקומות בקרבת הנכס">
+  <button type="button" class="a3-panel-h" id="a3PanelToggle" aria-expanded="true"><span id="a3PanelTitle"></span><span class="ar" aria-hidden="true">▾</span></button>
+  <div class="a3-rows" id="a3Rows"></div>
+</aside>
 <div class="a3-hint">גררו לסיבוב · צביטה או גלגלת לזום</div>
 <div class="a3-tag">הדמיה להמחשה בלבד · גובה הבניינים משוער</div>
 <div class="a3-credit" id="a3Credit"></div>

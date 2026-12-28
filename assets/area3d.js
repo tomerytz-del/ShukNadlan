@@ -41,7 +41,10 @@ var PID=Q.get('p')||'',EDIT=Q.get('edit')==='1',EMBED=Q.get('embed')==='1',INLIN
 /* במסגרת שבדף הנכס הנקודות הן סיכות, ורק לנקודה שנבחרה יש כרטיס וקשת: עשר תוויות עם שם אינן נכנסות
    למסגרת של טלפון (הן כיסו זו את זו ואת הנכס). השמות עצמם ברשימה שבדף (mountArea3d ב-property.js),
    והבחירה מסונכרנת בין השניים ב-postMessage. במסך המלא ובעורך התוויות נשארות */
-var PINS=INLINE,SEL=-1;
+/* PINS: נקודות העניין כסיכות, וכרטיס רק לנבחרת - בכל תצוגה לגולשים. בעורך התוויות נשארות, כי הסוכן/ת
+   צריך/ה לזהות כל נקודה. PANEL: במסך המלא (ובדף העצמאי) הרשימה והסינון יושבים בתוך ההדמיה; במסגרת
+   שבדף הנכס הרשימה היא של הדף */
+var PINS=!EDIT,PANEL=!EDIT&&!INLINE,SEL=-1,CAT=null;
 function tellParent(m){if(EMBED&&parent!==window)parent.postMessage(m,location.origin)}
 var $=function(id){return document.getElementById(id)};
 var sb=window.supabase?window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY):null;
@@ -277,9 +280,32 @@ function drawPois(pois){
 function setSel(j,quiet){
   if(!PINS)return;SEL=j;
   LABS.forEach(function(l){if(l.poi){l.d.classList.toggle('sel',l.j===j);l.k=null}});
+  if(PANEL)$('a3Rows').querySelectorAll('.a3-prow').forEach(function(b){var on=+b.dataset.j===j;b.setAttribute('aria-pressed',String(on));
+    if(on)b.scrollIntoView({block:'nearest'})});
   need=true;if(!quiet)tellParent({a3:'sel',i:j});
 }
+/* במסך המלא: קטגוריה אחת בכל פעם (או הכול), ורשימה של מה שמוצג. בעורך: הדלקה וכיבוי של כל קטגוריה */
+function renderPanel(pois){
+  var have={},box=$('a3Chips');pois.forEach(function(p){if(CATS[p.k])have[p.k]=1});
+  if(CAT&&!have[CAT])CAT=null;
+  Object.keys(CATS).forEach(function(k){ON[k]=!CAT||CAT===k});
+  box.replaceChildren();
+  function chip(k,text,color){var b=document.createElement('button'),on=CAT===k;b.type='button';b.className='a3-chip'+(on?' on':'');
+    b.style.setProperty('--c',color);b.textContent=text;b.setAttribute('aria-pressed',String(on));
+    b.addEventListener('click',function(){CAT=k;var s=STATE.pois[SEL];if(s&&k&&s.k!==k)setSel(-1);renderPanel(STATE.pois);need=true});box.appendChild(b)}
+  var cats=Object.keys(CATS).filter(function(k){return have[k]});
+  if(cats.length>1){chip(null,'הכול','#2b2a26');cats.forEach(function(k){chip(k,CATS[k].i+' '+CATS[k].n,CATS[k].c)})}
+  box.hidden=!box.children.length;
+  var rows=pois.map(function(p,j){var xy=toLocal(p.lng,p.lat);return {p:p,j:j,d:distSite(xy[0],xy[1])}})
+    .filter(function(r){return CATS[r.p.k]&&ON[r.p.k]}).sort(function(a,b){return a.d-b.d});
+  $('a3Rows').innerHTML=rows.map(function(r){var C=CATS[r.p.k];
+    return '<button type="button" class="a3-prow" data-j="'+r.j+'" aria-pressed="'+(r.j===SEL)+'" style="--c:'+C.c+'"><span class="ic" aria-hidden="true">'+C.i+'</span>'
+      +'<span class="nm"><b>'+esc(r.p.n)+'</b><small>'+C.n+'</small></span><span class="mn">'+walkMin(r.d)+' דק\'</span></button>'}).join('');
+  $('a3PanelTitle').textContent=rows.length+(rows.length===1?' מקום':' מקומות')+' בהליכה מהנכס';
+  $('a3Panel').hidden=!pois.length;document.body.classList.toggle('a3-haspanel',!!pois.length);resize();
+}
 function renderChips(pois){
+  if(PANEL)return renderPanel(pois);
   var have={};pois.forEach(function(p){have[p.k]=1});
   var box=$('a3Chips');box.replaceChildren();
   Object.keys(CATS).forEach(function(k){if(!have[k])return;if(!(k in ON))ON[k]=true;
@@ -313,15 +339,23 @@ var PV=null;
    הנכס (טלפון) חמש תוויות מעל הנקודה בלבד כיסו זו את זו */
 function place(){
   if(!PV)PV=new T.Vector3();
-  var dots=[],all=[],BOT=H-(INLINE?44:72),TOP=INLINE?50:4;/* במסגרת: הפינות העליונות שייכות לכפתורי הדף */
+  var dots=[],all=[],pins=[],BOT=H-(INLINE?44:72),TOP=INLINE?50:(PANEL?58:4);/* במסגרת: הפינות העליונות שייכות לכפתורי הדף; במסך המלא: לשורת הקטגוריות */
   LABS.forEach(function(l){
     var v=PV.copy(l.v).project(CAM);l.vis=!l.hide&&v.z<1&&Math.abs(v.x)<1.05&&Math.abs(v.y)<1.05;
     l.d.style.display=l.vis?'':'none';if(!l.vis)return;
     l.x=(v.x+1)/2*W;l.y=(1-v.y)/2*H;
     /* סיכה: יושבת על הנקודה, בלי כרטיס שצריך למצוא לו מקום. היא עדיין מכשול לכרטיסים (all) */
-    if(PINS&&l.poi&&l.j!==SEL){l.d.classList.remove('dn');l.d.style.left=l.x+'px';l.d.style.top=l.y+'px'}else dots.push(l);
+    if(PINS&&l.poi&&l.j!==SEL){l.d.classList.remove('dn');l.px=l.x;l.py=l.y;pins.push(l)}else dots.push(l);
     all.push(l);
   });
+  /* סיכות צמודות נדחפות זו מזו עד 26 פיקסלים בין מרכזים, ולא יותר מ-18 מהנקודה שלהן: שלוש סיכות ליד
+     הנכס כיסו זו את זו. הסדר קבוע (לפי המקום ברשימה), ולכן אין קפיצות בסיבוב */
+  for(var it=0;it<4;it++)for(var a=0;a<pins.length;a++)for(var b=a+1;b<pins.length;b++){
+    var p=pins[a],q=pins[b],dx=q.px-p.px,dy=q.py-p.py,dd=Math.hypot(dx,dy);
+    if(dd>=26)continue;if(dd<.01){dx=1;dy=0;dd=1}
+    var mv=(26-dd)/2;dx*=mv/dd;dy*=mv/dd;p.px-=dx;p.py-=dy;q.px+=dx;q.py+=dy}
+  pins.forEach(function(l){var ox=l.px-l.x,oy=l.py-l.y,o=Math.hypot(ox,oy);if(o>18){ox*=18/o;oy*=18/o}
+    l.d.style.left=(l.x+ox)+'px';l.d.style.top=(l.y+oy)+'px'});
   function ov(a,b){var w=Math.min(a.r,b.r)-Math.max(a.l,b.l),h=Math.min(a.b,b.b)-Math.max(a.t,b.t);return w>0&&h>0?w*h:0}
   /* המועמדים של כל תווית */
   dots.forEach(function(l){
@@ -414,8 +448,11 @@ function controls(el){
   el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);
   /* בתוך הדף הגלגלת גוללת את הדף, וזום רק עם Ctrl (גם צביטה במשטח מגע) */
   el.addEventListener('wheel',function(e){if(INLINE&&!e.ctrlKey)return;e.preventDefault();view.d=Math.max(200,Math.min(MAX_VIEW_D,view.d*(e.deltaY>0?1.1:.9)));introT=1;need=true},{passive:false});
-  addEventListener('resize',function(){W=$('a3Stage').clientWidth;H=$('a3Stage').clientHeight;R.setSize(W,H);CAM.aspect=W/H;CAM.fov=W<H?44:34;CAM.updateProjectionMatrix();need=true});
+  addEventListener('resize',resize);
 }
+/* גם כשהמגירה נפתחת או מתקפלת: הבמה משנה גובה בלי שהחלון השתנה */
+function resize(){if(!R)return;var w=$('a3Stage').clientWidth,h=$('a3Stage').clientHeight;if(w===W&&h===H)return;
+  W=w;H=h;R.setSize(W,H);CAM.aspect=W/H;CAM.fov=W<H?44:34;CAM.updateProjectionMatrix();need=true}
 
 /* ---------------- עורך ---------------- */
 var STATE={pois:[],published:false,eligible:false,auto:false},SUG=[],addMode=false;
@@ -525,6 +562,7 @@ function initEditor(A,city){
 /* ---------------- כניסה ---------------- */
 async function main(){
   if(EMBED)document.body.classList.add('a3-embed');
+  if(PINS)document.body.classList.add('a3-pins');
   if(INLINE){document.body.classList.add('a3-inline');
     /* במסגרת אין מקום לשורת הרמז מעל ההסתייגות: הוא מוצג כמה שניות ונעלם, והתוויות יכולות לרדת לשם */
     var hint=document.querySelector('.a3-hint');hint.textContent=matchMedia('(pointer:coarse)').matches?'גררו הצידה לסיבוב':'גררו לסיבוב · Ctrl וגלגלת לזום';
@@ -539,6 +577,8 @@ async function main(){
   if(EDIT&&!d.can_edit)return fail('אין הרשאה לערוך את הנכס הזה.');
   LAT=+d.lat;LNG=+d.lng;MLNG=111320*Math.cos(LAT*Math.PI/180);
   STATE={pois:d.pois||[],published:!!d.published,eligible:!!d.eligible,auto:!!d.auto};
+  /* הלוח תופס מקום עוד לפני שהבמה נמדדת, כדי שהמצלמה תתמקם לפי הגודל הסופי */
+  if(PANEL&&STATE.pois.length){document.body.classList.add('a3-haspanel');$('a3Panel').hidden=false}
   var A;
   try{A=await fetchArea();await threeP}catch(e){console.warn(e);return fail('ההדמיה לא נטענה. בדקו את החיבור לרשת ורעננו.')}
   T=window.THREE;
@@ -555,10 +595,14 @@ async function main(){
   introT=Q.get('t')!=null?+Q.get('t'):(matchMedia('(prefers-reduced-motion: reduce)').matches?1:0);
   drawPois(STATE.pois);
   controls(R.domElement);
+  if(PANEL){
+    $('a3Rows').addEventListener('click',function(e){var b=e.target.closest('.a3-prow');if(b)setSel(+b.dataset.j===SEL?-1:+b.dataset.j)});
+    $('a3PanelToggle').addEventListener('click',function(){var min=document.body.classList.toggle('a3-panel-min');this.setAttribute('aria-expanded',String(!min));resize()});
+  }
   $('a3Load').hidden=true;$('a3Credit').innerHTML='© OpenStreetMap contributors'+(STATE.pois.some(function(p){return p.src==='moe'})||EDIT?' · מוסדות חינוך: משרד החינוך':'');
   if(EDIT)initEditor(A,d.city||'');
   requestAnimationFrame(loop);window.a3Ready=true;tellParent({a3:'ready'});
-  if(PINS)addEventListener('message',function(e){var m=e.data;
+  if(INLINE)addEventListener('message',function(e){var m=e.data;
     if(e.origin===location.origin&&m&&m.a3==='sel'&&Number.isInteger(m.i)&&m.i>=-1&&m.i<STATE.pois.length)setSel(m.i,true)});
 }
 /* סגירה: בתוך דף הנכס (iframe) ההורה סוגר. בדף עצמאי - חזרה, ואם אין לאן (לשונית חדשה מה-CRM) הכפתור לא מוצג */

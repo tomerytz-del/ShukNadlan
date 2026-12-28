@@ -2229,7 +2229,7 @@ async function initPropertyMap(p, addressText){
       note.textContent = addressText || '';
     }
     propMapReady = true;
-    mountArea3d(p);
+    mountArea3d(p, map);
   } catch(e){
     console.warn('מפת הנכס לא נטענה:', e);
     section.hidden = true;
@@ -2271,7 +2271,22 @@ function areaTopPois(list){
   });
   return Object.values(best).sort((a, b)=> a.d - b.d).slice(0, AREA_TOP);
 }
-async function mountArea3d(p){
+/* נקודות העניין כסיכות על מפת Leaflet (המפה הרגילה והמפה במסך מלא). pick(i) נקראת בלחיצה על סיכה */
+let areaPois = null;
+function areaPins(map, pick){
+  const out = {};
+  (areaPois || []).forEach(q=>{
+    const c = AREA_CATS[q.k];
+    const m = L.marker([q.lat, q.lng], {
+      icon: L.divIcon({ className:'', iconSize:[0,0], html:'<div class="map-pin" style="--c:' + c[2] + '">' + c[1] + '</div>' }),
+      keyboard:false
+    }).bindTooltip(escapeHtml(q.n) + ' · כ-' + areaWalkMin(q.d) + ' דק\'', { direction:'top', offset:[0, -16] }).addTo(map);
+    if (pick) m.on('click', ()=> pick(q.i));
+    out[q.i] = m;
+  });
+  return out;
+}
+async function mountArea3d(p, map){
   let data;
   try{
     const r = await sbClient().rpc('property_area_get', { p_property_id: p.id });
@@ -2281,7 +2296,7 @@ async function mountArea3d(p){
   const frame = document.querySelector('#mapSection .map-frame');
   if (!frame || frame.querySelector('.map-area3d')) return;
   const mlng = 111320 * Math.cos(p.lat * Math.PI / 180);
-  const pois = data.pois.map((q, i)=> ({ i, k:q.k, n:q.n, d:Math.hypot((q.lng - p.lng) * mlng, (q.lat - p.lat) * 111320) }))
+  const pois = areaPois = data.pois.map((q, i)=> ({ i, k:q.k, n:q.n, lat:+q.lat, lng:+q.lng, d:Math.hypot((q.lng - p.lng) * mlng, (q.lat - p.lat) * 111320) }))
     .filter(q=> AREA_CATS[q.k]).sort((a, b)=> a.d - b.d);
 
   const f = document.createElement('iframe');
@@ -2294,10 +2309,10 @@ async function mountArea3d(p){
     if (on && !f.src){
       f.src = '/area3d?p=' + encodeURIComponent(p.id) + '&embed=1&inline=1';
       timer = setTimeout(toMap, AREA3D_WAIT_MS);
-      rowsOff(false);
     }
     frame.classList.toggle('is-3d', on);
     btn.textContent = on ? '🗺️ מפה רגילה' : '🏙️ הסביבה בתלת-ממד';
+    if (on) send(); else showPin();
   };
   btn.addEventListener('click', ()=> show3d(!frame.classList.contains('is-3d')));
 
@@ -2327,18 +2342,30 @@ async function mountArea3d(p){
       if (on && b.classList.contains('more')) showAll(true);
     });
   };
-  const send = ()=> { if (ready) f.contentWindow.postMessage({ a3:'sel', i:sel }, location.origin); };
-  box.addEventListener('click', e=>{
-    const b = e.target.closest('.map-poi'); if (!b) return;
-    mark(+b.dataset.i === sel ? -1 : +b.dataset.i);
-    if (!frame.classList.contains('is-3d')) show3d(true);
-    send();
-  });
+  /* הבחירה מוצגת במה שפתוח עכשיו: כרטיס בהדמיה, או הסיכה והשם שלה במפה הרגילה (גם במכשיר חלש
+     וכשההדמיה נכשלה, ולכן הרשימה פעילה תמיד) */
+  const pins = areaPins(map, i=> pick(i));
+  function send(){ if (ready) f.contentWindow.postMessage({ a3:'sel', i:sel }, location.origin); }
+  function showPin(){
+    Object.keys(pins).forEach(i=>{
+      const on = +i === sel, el = pins[i].getElement();
+      if (el) el.firstChild.classList.toggle('sel', on);
+      pins[i].setZIndexOffset(on ? 1000 : 0);
+      if (on){
+        const ll = pins[i].getLatLng();
+        if (!map.getBounds().pad(-0.12).contains(ll)) map.fitBounds(L.latLngBounds([[p.lat, p.lng], ll]).pad(0.35), { maxZoom:PROP_MAP_ZOOM });
+        pins[i].openTooltip();
+      } else pins[i].closeTooltip();
+    });
+  }
+  function pick(i){
+    mark(i === sel ? -1 : i);
+    if (frame.classList.contains('is-3d')) send(); else showPin();
+  }
+  box.addEventListener('click', e=>{ const b = e.target.closest('.map-poi'); if (b) pick(+b.dataset.i); });
   /* ההדמיה נכשלה (אין WebGL, האריחים לא נטענו) או לא עלתה בזמן: חוזרים למפה הרגילה שכבר טעונה
-     מתחת, במקום להשאיר הודעת שגיאה במסגרת. הרשימה נשארת לקריאה, ובלי הדמיה אין מה לבחור בה */
-  function toMap(){ mark(-1); show3d(false); btn.hidden = true; rowsOff(true); }
-  /* בלי הדמיה טעונה אין מה לבחור: השורות לקריאה בלבד (גם במכשיר חלש, עד שלוחצים על הכפתור) */
-  function rowsOff(off){ box.querySelectorAll('.map-poi').forEach(b=> { b.disabled = off; }); }
+     מתחת, במקום להשאיר הודעת שגיאה במסגרת. הרשימה והבחירה ממשיכות לעבוד מול הסיכות שבמפה */
+  function toMap(){ show3d(false); btn.hidden = true; }
   window.addEventListener('message', e=>{
     const m = e.data;
     if (e.origin !== location.origin || e.source !== f.contentWindow || !m) return;
@@ -2347,7 +2374,6 @@ async function mountArea3d(p){
     /* שורה שנבחרה לפני שההדמיה עלתה: ההודעה ההיא אבדה, ולכן הבחירה נשלחת שוב */
     else if (m.a3 === 'ready'){ clearTimeout(timer); ready = true; if (sel >= 0) send(); }
   });
-  rowsOff(true);
   show3d(!area3dTooHeavy());
 }
 function openArea3d(id){
@@ -2381,6 +2407,7 @@ function mapFullOpen(){
     propMapFull = L.map('propMapFull').setView([p.lat, p.lng], propMapApprox(p) ? PROP_MAP_APPROX_ZOOM : PROP_MAP_FULL_ZOOM);
     propMapTiles(propMapFull);
     propMapMarker(p).addTo(propMapFull);
+    areaPins(propMapFull);
   }
   // הקונטיינר היה display:none עד לפני רגע, ולכן המידות שנמדדו בו (בפתיחה
   // הראשונה) או שנשמרו מפתיחה קודמת אינן נכונות
