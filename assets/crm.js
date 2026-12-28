@@ -19273,7 +19273,7 @@ function buildPropertyTab(p, agentId){
     head.setAttribute('aria-expanded', String(opening));
     // כרטיס שנפתח בתחתית אזור הגלילה נפתח מחוץ למסך — ‏nearest מזיז את
     // המינימום הדרוש כדי לראות אותו, ולא מקפיץ את הדף כולו
-    if (opening) el.scrollIntoView({ behavior:'smooth', block:'nearest' });
+    if (opening){ el.scrollIntoView({ behavior: motionOff() ? 'auto' : 'smooth', block:'nearest' }); revealIn(panel); }
   });
   return el;
 }
@@ -19636,18 +19636,6 @@ function buildPropertyCard(p, agentId){
       },
     });
     if (!officeView) addGroupAction(promo, {
-      label: ohLive ? `ביריד · ${OpenHouse.endLabel(p)}`
-           : ohSoon ? `ביריד מ-${OpenHouse.hebDay(OpenHouse.startsAt(p))}`
-           : 'הכנסה ליריד',
-      icon:'tag', tone: ohLive || ohSoon ? 'fair-on' : 'fair',
-      desc: ohLive || ohSoon ? 'שינוי התקופה או הוצאה מהיריד' : 'ללא עמלת תיווך לקונה, לתקופה שתבחרו',
-      title: ohLive || ohSoon
-        ? 'שינוי תקופת ההשתתפות ביריד הבתים הפתוחים, או הוצאה ממנו'
-        : 'הצעת הנכס ללא עמלת תיווך לקונה, לתקופה קצובה - בדף היריד ובסימן משלו על המפה',
-      onClick: () => openOpenHouseModal(p, agentId),
-    });
-
-    if (!officeView) addGroupAction(promo, {
       label:'הקפצה', icon:'arrowUp', desc:'לראש התוצאות, פעם ב-24 שעות', badge:'חינם', badgeFree:true,
       title:`העלאת הנכס לראש התוצאות · פעם ב-24 שעות לנכס, עד ${priceOf('bump_daily_cap', 5)} נכסים ביום`,
       onClick:btn => bumpProperty(p.id, btn, agentId),
@@ -19673,6 +19661,18 @@ function buildPropertyCard(p, agentId){
     addGroupAction(promo, {
       label:'מדבקת QR לשלט', icon:'qr', desc:'להדפסה. סריקה מהשלט פותחת את דף הנכס',
       onClick:btn => openQrSticker(p, btn),
+    });
+    // היריד אחרון בקבוצה (תומר, 28.12.2026)
+    if (!officeView) addGroupAction(promo, {
+      label: ohLive ? `ביריד · ${OpenHouse.endLabel(p)}`
+           : ohSoon ? `ביריד מ-${OpenHouse.hebDay(OpenHouse.startsAt(p))}`
+           : 'הכנסה ליריד',
+      icon:'tag', tone: ohLive || ohSoon ? 'fair-on' : 'fair',
+      desc: ohLive || ohSoon ? 'שינוי התקופה או הוצאה מהיריד' : 'ללא עמלת תיווך לקונה, לתקופה שתבחרו',
+      title: ohLive || ohSoon
+        ? 'שינוי תקופת ההשתתפות ביריד הבתים הפתוחים, או הוצאה ממנו'
+        : 'הצעת הנכס ללא עמלת תיווך לקונה, לתקופה קצובה - בדף היריד ובסימן משלו על המפה',
+      onClick: () => openOpenHouseModal(p, agentId),
     });
     if (p.shared_with_partners && !officeView){
       addGroupAction(collab, {
@@ -19850,6 +19850,21 @@ function setPropGroupOpen(key){
   try { localStorage.setItem(PROP_GROUP_KEY, key); } catch (e) {}
 }
 
+/* תנועה (הסקיל animate): תוכן שנפתח בלחיצה יורד למקומו. ב-JS ולא ב-CSS, כדי שלא ירוץ
+   בכל ציור מחדש של הרשימה. ‏--ease-out של design-system.css */
+function revealIn(el){
+  if (motionOff() || !el.animate) return;
+  el.animate([{ opacity:0, transform:'translateY(-8px)' }, { opacity:1, transform:'none' }],
+    { duration:200, easing:'cubic-bezier(0.23, 1, 0.32, 1)' });
+}
+// חלון ‎.ps-dialog‎ מוסר מה-DOM רק אחרי שהיציאה שלו (ב-CSS) הסתיימה
+function removeOnClose(dlg){
+  dlg.addEventListener('close', async ()=>{
+    await Promise.allSettled(dlg.getAnimations ? dlg.getAnimations({ subtree:true }).map(a => a.finished) : []);
+    dlg.remove();
+  });
+}
+
 function mountPropGroups(card, groups){
   const box = card.querySelector('.pc-groups');
   const list = groups.filter(g => g.body.childElementCount).map(g => {
@@ -19882,8 +19897,9 @@ function mountPropGroups(card, groups){
     // לפי מה שרואים בכרטיס הזה ולא לפי הערך השמור: שני כרטיסים יכולים להיות פתוחים יחד
     setPropGroupOpen(g.body.hidden ? g.key : '');
     sync();
+    if (!g.body.hidden) revealIn(g.body);
     // פתיחה סוגרת קבוצה שמעליה, והכותרת שנלחצה עלולה לעלות מחוץ למסך
-    if (propGroupOpen) g.el.scrollIntoView({ behavior: navReduceMotion() ? 'auto' : 'smooth', block:'nearest' });
+    if (propGroupOpen) g.el.scrollIntoView({ behavior: motionOff() ? 'auto' : 'smooth', block:'nearest' });
   }));
   sync();
   if (typeof ResizeObserver === 'undefined') return;
@@ -26413,7 +26429,7 @@ function addPropertyPhotos(p, btn, agentId){
       <button type="button" class="ps-main" data-src="gallery">${cardIconSvg('image')}גלריה</button></div>
       <p class="ps-note">התמונות נוספות לסוף הגלריה של הנכס. מהגלריה אפשר לבחור כמה יחד.</p></div>`;
   document.body.appendChild(dlg);
-  dlg.addEventListener('close', ()=> dlg.remove());
+  removeOnClose(dlg);
   dlg.addEventListener('click', e => {
     const src = e.target === dlg ? '' : e.target.closest('[data-src]')?.dataset.src;
     if (src === undefined) return;
