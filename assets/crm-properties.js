@@ -324,10 +324,14 @@ async function openPropertySend(p, matched){
 }
 
 function propertySendSearch(q){
-  const local = v => String(v || '').replace(/\D/g, '').replace(/^(00)?972/, '0').replace(/^00/, '0');
-  const raw = q.replace(/\D/g, ''), digits = local(q);
+  const digitsOf = v => String(v || '').replace(/\D/g, '');
+  const local = v => digitsOf(v).replace(/^(00)?972/, '0').replace(/^00/, '');
+  const raw = digitsOf(q);
+  // קידומת ישראל לבדה מתאימה כמעט לכולם, ולכן אינה חיפוש. רצף קצר עלול להיות אמצע של מספר, ואינו מנורמל
+  const byPhone = raw.length > 2 && !/^(00)?972\d{0,2}$/.test(raw);
+  const full = /^\s*(\+|00)/.test(q) || raw.length > 7 ? local(q) : raw;
   return clientRows.filter(c => c.status !== 'closed' && (String(c.full_name || '').includes(q)
-      || (raw.length > 2 && (local(c.phone).includes(digits) || String(c.phone || '').replace(/\D/g, '').includes(raw)))))
+      || (byPhone && (local(c.phone).includes(full) || digitsOf(c.phone).includes(raw)))))
     .slice(0, 8).map(c => ({ id:c.id, name:c.full_name, phone:c.phone || '' }));
 }
 
@@ -399,6 +403,8 @@ async function openPropertyPost(p){
   const mainBtn = canFiles
     ? `<button type="button" class="ps-main" data-pp="share" disabled>${cardIconSvg('share')}<span>מכין את התמונות…</span></button>` : '';
   const warn = siteOnly ? '<p class="ps-note ps-warn">יעד הפרסום של הנכס אינו כולל רשתות. כדאי לוודא מול הבעלים לפני שמפרסמים.</p>' : '';
+  const noLicense = currentAgent?.license_number ? ''
+    : '<p class="ps-note ps-warn">אין מספר רישיון תיווך בפרופיל שלך, ולכן הוא חסר בפוסט. חוק המתווכים דורש שם ומספר רישיון בכל פרסום - הוסיפו אותו לפני שמפרסמים.</p>';
   const noText = p.post_text || p.marketing_description ? ''
     : '<p class="ps-note">לנכס אין עדיין נוסח שיווקי, ולכן הפוסט בנוי מהנתונים בלבד. אפשר להוסיף משפט פתיחה.</p>';
   const stale = p.marketing_description_stale
@@ -407,7 +413,7 @@ async function openPropertyPost(p){
     <div class="ps-head"><h2 id="ppTitle" tabindex="-1">פוסט לרשתות שלי</h2>
       <button type="button" class="ps-close" data-pp="close" aria-label="סגירה">${cardIconSvg('close')}</button></div>
     <div class="ps-body">
-      ${warn}${stale}${noText}
+      ${noLicense}${warn}${stale}${noText}
       <textarea class="ps-post" rows="8" aria-label="טקסט הפוסט"></textarea>
       <div class="ps-mains">${mainBtn}
         <button type="button" class="ps-main ps-main-share" data-pp="ways" aria-expanded="false" aria-controls="ppWays">${cardIconSvg('share')}${canFiles ? 'עוד דרכים' : 'שיתוף'}</button></div>
