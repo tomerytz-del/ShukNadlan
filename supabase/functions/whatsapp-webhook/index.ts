@@ -89,7 +89,9 @@ import {
   topicLabel,
 } from "../notification-push/notif-digest.ts";
 import { authorizeInternalCaller } from "../_shared/cron-auth.ts";
-import { LOGIN_WELCOME_HISTORY_NOTE, loginWelcomeText } from "./login-welcome.ts";
+import {
+  bareLoginCodes, isLoginPhraseOnly, LOGIN_CODE_TTL_MS, LOGIN_NEEDS_CODE, LOGIN_NEEDS_PHRASE, LOGIN_WELCOME_HISTORY_NOTE, loginWelcomeText,
+} from "./login-welcome.ts";
 import {
   appendOpsHistory,
   inboundOpsButton,
@@ -1929,6 +1931,35 @@ async function maybeShareContactCard(phone: string): Promise<void> {
 }
 
 /**
+ * הראשון מבין הקודים שיש לו בקשת אימות כניסה פתוחה (לא אומתה, בתוקף) **של מי שהנייד ששלח רשום בכרטיס
+ * שלו/ה**, כדי שקוד של אחר/ת לא יקבל תשובה שמגלה שהוא קיים. כשל בקריאה = אין.
+ */
+async function waitingLoginCode(from: string, codes: string[]): Promise<string | null> {
+  if (!codes.length) return null;
+  const { data: members, error: memberErr } = await supabase.from("agency_members").select("user_id")
+    .eq("phone_e164", from).eq("active", true).not("user_id", "is", null);
+  if (memberErr) console.error("login code member lookup failed", memberErr.message);
+  const users = (members ?? []).map((m) => String(m.user_id));
+  if (!users.length) return null;
+  const { data, error } = await supabase.from("wa_login_verifications").select("nonce").in("nonce", codes)
+    .in("user_id", users)
+    .is("verified_at", null).gt("requested_at", new Date(Date.now() - LOGIN_CODE_TTL_MS).toISOString());
+  if (error) console.error("login code lookup failed", error.message);
+  const waiting = new Set((data ?? []).map((r) => String(r.nonce)));
+  return codes.find((c) => waiting.has(c)) ?? null;
+}
+
+/** מה שאותו מספר כתב בזמן התוקף של הקוד, האחרון קודם. */
+async function recentLoginTexts(from: string): Promise<string[]> {
+  const { data, error } = await supabase.from("whatsapp_messages").select("body")
+    .eq("wa_phone", from).eq("direction", "in").eq("msg_type", "text")
+    .gt("created_at", new Date(Date.now() - LOGIN_CODE_TTL_MS).toISOString())
+    .order("created_at", { ascending: false }).limit(20);
+  if (error) console.error("recent login texts failed", error.message);
+  return (data ?? []).map((r) => String(r.body ?? ""));
+}
+
+/**
  * הודעת פתיחה של גבריאלה מיד אחרי אימות כניסה מוצלח, פעם אחת, למי שעוד לא
  * מדבר/ת איתה (‏login-welcome.ts). אחרי תשובת האימות, וכל כשל נבלע.
  */
@@ -2788,15 +2819,32 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
   // (הקוד, התוקף, והנייד שבכרטיס מול from) במסד, ב-wa_login_verify.
   // ‏docs/mfa.md.
   if (msg.type === "text") {
-    const m = /אימות\s*כניסה[\s‎‏:#-]*(\d{6})/.exec(String(msg.text?.body || ""));
-    if (m) {
-      const { data, error } = await supabase.rpc("wa_login_verify", { p_nonce: m[1], p_from: from });
+    const loginText = String(msg.text?.body || "");
+    let code = /אימות\s*כניסה[\s‎‏:#-]*(\d{6})/.exec(loginText)?.[1] ?? null;
+    // בשתי הודעות, בכל סדר (login-welcome.ts). קוד לבד אינו מאשר: המילים חייבות להיאמר
+    if (!code && isLoginPhraseOnly(loginText)) {
+      code = await waitingLoginCode(from, bareLoginCodes(await recentLoginTexts(from)));
+      if (!code) {
+        await reply(from, LOGIN_NEEDS_CODE, null);
+        return;
+      }
+    }
+    const bare = await waitingLoginCode(from, bareLoginCodes([loginText]));
+    if (bare) {
+      if (!(await recentLoginTexts(from)).some(isLoginPhraseOnly)) {
+        await reply(from, LOGIN_NEEDS_PHRASE, null);
+        return;
+      }
+      code = bare;
+    }
+    if (code) {
+      const { data, error } = await supabase.rpc("wa_login_verify", { p_nonce: code, p_from: from });
       if (error) console.error("wa login verify failed", error.message);
       // אימות כניסה הוא לסוכן/ת. נוסח הנפילה נשאר "פרטים ב-CRM".
       await reply(from, error ? "לא הצלחנו לאמת כרגע. נסו לשלוח שוב בעוד דקה." : String(data), null);
       // רק במספר של הסוכנים: "אפשר לעבוד איתי מכאן" מהמספר הציבורי היה שולח
       // את התמונות לבוט הציבורי.
-      if (!error && !isPublicNumber(msg._phone_number_id)) await maybeWelcomeAfterLogin(from, m[1]);
+      if (!error && !isPublicNumber(msg._phone_number_id)) await maybeWelcomeAfterLogin(from, code);
       return;
     }
   }
