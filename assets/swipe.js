@@ -4796,7 +4796,9 @@
       buildDeck(first);
       /* לחיצה שנעשתה על הכרטיס מהשרת לפני שהגענו לכאן - רק אם הוא עדיין הכרטיס העליון. ההדרכה
          לא נפתחת מעליה: היא הייתה חוסמת את מה שנלחץ, או נסגרת מיד ונרשמת כנצפתה */
-      var askedBtn = first && first.asked && cur() && cur().p && String(cur().p.id) === first.id ? document.querySelector(first.asked) : null;
+      var still = first && cur() && cur().p && String(cur().p.id) === first.id;
+      if (still && first.step) nextPhoto($('swTopCard'), first.step);   // הקשה שהתמונה שלה עוד בדרך
+      var askedBtn = still && first.asked ? document.querySelector(first.asked) : null;
       if (askedBtn) askedBtn.click();
       else if (!urlHasFilter && !cameBack() && view === 'deck') maybeTour();
       maybeResume();
