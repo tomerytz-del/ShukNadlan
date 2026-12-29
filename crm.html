@@ -11635,6 +11635,14 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             <button type="button" class="btn btn-ghost" id="dsCancelBtn" hidden>ביטול עריכה</button>
             <button type="button" class="btn btn-ghost" id="dsCopyCmdBtn">העתק פקודת עדכון</button>
           </div>
+          <!-- ייבוא מקובץ שהסקיל govmap-deals-sync מוריד בעמוד של Govmap (assets/crm-deals-file.js) -->
+          <div class="form-subheading">ייבוא מקובץ</div>
+          <p class="acc-sub">בוחרים את הקובץ שירד מ-Govmap. קודם מוצגת השוואה למאגר, ורק אחרי לחיצה על "ייבוא" נכתבות העסקאות.</p>
+          <div class="field" style="margin-bottom:12px">
+            <label for="dealsFileInput">קובץ עסקאות (govmap-deals)</label>
+            <input type="file" id="dealsFileInput" accept=".json,application/json" disabled>
+          </div>
+          <div id="dealsFileBox" aria-live="polite" style="margin-bottom:18px"></div>
           <div id="dealSettlementsSummary" class="acc-sub" style="margin-bottom:8px"></div>
           <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
             <input type="search" id="dsFilterQ" placeholder="חיפוש יישוב" style="flex:1 1 160px;max-width:240px;border:1.5px solid var(--line);border-radius:var(--radius-sm);padding:8px 10px;font-family:inherit">

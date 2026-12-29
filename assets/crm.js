@@ -43299,7 +43299,9 @@ async function loadDealSyncRuns(){
 }
 
 document.getElementById('accDealSettlements')?.addEventListener('toggle', function(){
-  if (this.open){ loadDealSettlements(); loadDealSyncRuns(); }
+  if (!this.open) return;
+  loadDealSettlements(); loadDealSyncRuns();
+  if (window.crmNeed) crmNeed('dealsFile').then(() => dealsFileInit()).catch(() => showToast('ייבוא מקובץ לא נטען. רעננו את הדף'));
 });
 
 /* ==========================================================================
