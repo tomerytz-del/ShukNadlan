@@ -922,8 +922,7 @@ const showLogin = (msg)=>{
 };
 const showApp = ()=>{
   show('appScreen');
-  if (window.ShukPasskey) ShukPasskey.mountManage({ sb, host: el('passkeyCard'), btnClass: 'btn btn-ghost', titleTag: 'h3' })
-    .catch((err)=> console.warn('passkey card failed', err));
+  if (window.ShukPasskey) ShukPasskey.mountManage({ sb, host: el('passkeyCard'), titleTag: 'h3' });
 };
 
 /* ---------- ניקוי תשובת OAuth מהכתובת ----------

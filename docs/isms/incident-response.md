@@ -38,7 +38,7 @@
 לפי סוג האירוע, מה שרלוונטי:
 
 - **סוד שדלף**: להחליף (rotate) מיד אצל הספק ולעדכן ב-Supabase Secrets / GitHub Secrets. מחיקה מהקוד **אינה מספיקה** (`docs/security-ci.md`). למפתח `service_role` / JWT secret של Supabase - החלפה מהדשבורד מנתקת את כל ה-sessions.
-- **חשבון שנפרץ**: לנתק את כל ה-sessions של המשתמש/ת (Supabase Auth Admin - ‏`auth.admin.signOut` / מחיקת השורות ב-`auth.sessions` של המשתמש/ת), לאפס סיסמה, ולהשבית את החשבון אם צריך.
+- **חשבון שנפרץ**: לנתק את כל ה-sessions של המשתמש/ת (Supabase Auth Admin - ‏`auth.admin.signOut` / מחיקת השורות ב-`auth.sessions` של המשתמש/ת), לאפס סיסמה, **ולהסיר את מפתחות הכניסה בטביעת אצבע** (`auth.admin.passkey.listPasskeys` / `deletePasskey`, או השורות ב-`auth.webauthn_credentials` של המשתמש/ת): הם שורדים גם ניתוק sessions וגם איפוס סיסמה (`docs/passkey-login.md`). להשבית את החשבון אם צריך.
 - **טלפון שאבד / אימות שנפרץ**: לפי "נייד שהוחלף, או טלפון שאבד" ב-`docs/mfa.md`.
 - **נעילה המונית אחרי שינוי באימות**: שחרור חשבון בודד ידנית לפי `docs/mfa.md` ("מה קרה ב-12.10.2026"), רק אחרי זיהוי מלא של הפונה. אם כולם נעולים - **ביטול חירום** של `mfa_pre_request` במיגרציה (`docs/mfa.md`, "ביטול חירום"), **דרך הצינור ולא בדשבורד** (`CLAUDE.md`).
 - **באג שחושף מידע**: revert ב-PR, או מיגרציה שסוגרת policy / הרשאה. גם בחירום - דרך הצינור.

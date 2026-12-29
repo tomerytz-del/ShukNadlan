@@ -7,7 +7,7 @@
  *   createClient(url, key, { auth: { experimental: { passkey: true } } })
  *
  *   mountLogin({ sb, google, divider, message, onSession }) - כפתור במסך הכניסה. אפשר לקרוא שוב ושוב.
- *   mountManage({ sb, host, btnClass, titleClass })         - הפעלה, רשימה והסרה, למי שמחובר/ת.
+ *   mountManage({ sb, host, titleTag, titleClass })         - הפעלה, רשימה והסרה, למי שמחובר/ת. גם היא חוזרת.
  *
  * הכפתור מוצג רק כשהספק דלוק ב-Supabase (passkeys_enabled ב-/auth/v1/settings, נקרא רק כאן
  * ולכן רק כשמסך הכניסה באמת מוצג), ורק במכשיר שיש בו מאמת מובנה. ההדלקה בדשבורד מספיקה, בלי דיפלוי. */
@@ -30,9 +30,12 @@
   function inNativeApp() {
     return /ShukNadlanApp/i.test(navigator.userAgent || '') || !!(window.ShukNadlanApp || window.__SHUK_NATIVE_BRIDGE__);
   }
+  function supported() {
+    return !inNativeApp() && !!(window.PublicKeyCredential && navigator.credentials
+      && PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable);
+  }
   function deviceReady() {
-    if (inNativeApp() || !window.PublicKeyCredential || !navigator.credentials
-        || !PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable) return Promise.resolve(false);
+    if (!supported()) return Promise.resolve(false);
     return PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().catch(function () { return false; });
   }
 
@@ -59,11 +62,16 @@
   var ERRORS = {
     passkey_disabled: 'הכניסה עם טביעת אצבע אינה זמינה כרגע. אפשר להיכנס בדרך אחרת.',
     too_many_passkeys: 'הגעתם למספר המכשירים המרבי. מסירים מכשיר ישן ומנסים שוב.',
-    webauthn_credential_not_found: 'טביעת האצבע במכשיר הזה כבר אינה מחוברת לחשבון. נכנסים בדרך אחרת, ומפעילים אותה מחדש בהגדרות.',
+    // מי שיש לו/ה אפליקציית אימות: Supabase מתירה להוסיף ולהסיר מפתח רק ב-aal2. אימות בוואטסאפ
+    // או מכשיר זכור נשארים aal1, ולכן ההודעה הכללית ("לרענן ולאמת") הייתה מובילה במעגל
+    insufficient_aal: 'בחשבון הזה פועלת אפליקציית אימות, ולכן כאן צריך כניסה עם קוד ממנה (לא בוואטסאפ ולא ממכשיר זכור). ב-CRM, תחת "אימות כניסה", בוחרים "לשכוח את כל המכשירים", יוצאים, נכנסים שוב עם הקוד, וחוזרים לכאן.',
     webauthn_challenge_not_found: 'עבר יותר מדי זמן. אפשר לנסות שוב.',
     webauthn_challenge_expired: 'עבר יותר מדי זמן. אפשר לנסות שוב.',
     webauthn_verification_failed: 'האימות לא הצליח. אפשר לנסות שוב, או להיכנס בדרך אחרת.',
   };
+  // מפתח שהוסר מהחשבון ועדיין שמור במכשיר: השרת עשוי להחזיר כל אחד משני הקודים
+  var REMOVED = ['webauthn_credential_not_found', 'webauthn_verification_failed'];
+  var REMOVED_TEXT = 'לא הצלחנו להיכנס כך. ייתכן שהמכשיר הזה הוסר מהחשבון: נכנסים בדרך אחרת, ומפעילים מחדש בהגדרות.';
   function errorText(error) {
     return ERRORS[error && error.code] || (window.FriendlyError ? FriendlyError.text(error) : 'משהו השתבש. אפשר לנסות שוב.');
   }
@@ -71,14 +79,13 @@
   /* ---------- מסך הכניסה ---------- */
   function mountLogin(o) {
     if (!o.sb || !o.google) return;
-    if (o.google.passkeyBtn) { o.google.passkeyBtn.disabled = false; return; }
-    if (o.google.passkeyPending) return;
+    if (o.google.passkeyBtn || o.google.passkeyPending) return;
     // המכשיר הזה כבר נכנס כך: ראשון במסך, מיד. אחרת, כשידוע שזה זמין - אחרון מבין הכפתורים
-    if (used() && !inNativeApp() && window.PublicKeyCredential) { addButton(o, true); return; }
+    if (used() && supported()) { addButton(o, true); return; }
     o.google.passkeyPending = true;
     deviceReady().then(function (ok) { return ok && enabled(); }).then(function (ok) {
       o.google.passkeyPending = false;
-      if (ok && !o.google.passkeyBtn) addButton(o, false);
+      if (ok) addButton(o, false);
     });
   }
 
@@ -106,28 +113,46 @@
           o.message('הכניסה לא הושלמה. עוד לא הפעלתם טביעת אצבע לחשבון? נכנסים בדרך אחרת, ומפעילים אותה בהגדרות.');
         } else {
           console.error('passkey sign-in failed', err);
-          if (err && err.code === 'webauthn_credential_not_found') setUsed(false);
-          o.message(errorText(err));
+          var removed = !!err && REMOVED.indexOf(err.code) !== -1;
+          // הכפתור לא יישאר ראשון במסך בכניסה הבאה
+          if (removed || (err && err.code === 'passkey_disabled')) setUsed(false);
+          o.message(removed ? REMOVED_TEXT : errorText(err));
         }
       } finally {
         btn.disabled = false;
         label.textContent = LABEL;
       }
     });
-    if (first) o.google.insertAdjacentElement('beforebegin', btn);
-    else o.divider.insertAdjacentElement('beforebegin', btn);
+    (first ? o.google : o.divider).before(btn);
     o.google.passkeyBtn = btn;
   }
 
   /* ---------- הפעלה וניהול, למי שמחובר/ת ----------
      ‏host נשאר ריק ומוסתר כשהספק כבוי. במכשיר שאינו תומך הרשימה עדיין מוצגת: משם מסירים טלפון שאבד. */
+  // חשבון שנפתח בוואטסאפ בלבד: הנייד שבכרטיס הוא השליטה בחשבון, ומפתח היה ממשיך לעבוד אחרי
+  // שהנייד הוחלף. הבדיקה כאן ולא בדף, כי ה-session משותף לכל הדפים. כמו isPhoneAccount ב-crm.js
+  function phoneOnly(user) { return /@users\.shuknadlan\.co\.il$/i.test(user.email || ''); }
+
+  // לפי המשתמש/ת ולא פעם אחת לדף: אחרי יציאה בלי רענון הבא/ה אחריו/ה לא יראה מכשירים של אחר/ת
   async function mountManage(o) {
     var host = o.host;
-    host.hidden = true;
-    if (!o.sb || !(await enabled())) return;
-    var ready = await deviceReady();
-    var list = await o.sb.auth.passkey.list();
-    render(o, ready, list.error ? null : (list.data || []), list.error ? errorText(list.error) : '');
+    var uid = null;
+    try {
+      var s = (await o.sb.auth.getSession()).data.session;
+      if (!s || host.passkeyUser === s.user.id) return;
+      uid = host.passkeyUser = s.user.id;
+      host.hidden = true;
+      host.replaceChildren();
+      if (phoneOnly(s.user)) return;
+      if (!(await enabled())) { host.passkeyUser = null; return; }   // כבוי או כשל זמני: הקריאה הבאה תנסה שוב
+      var r = await Promise.all([deviceReady(), o.sb.auth.passkey.list()]);
+      if (host.passkeyUser !== uid) return;
+      render(o, r[0], r[1].error ? null : (r[1].data || []), r[1].error ? errorText(r[1].error) : '');
+      if (r[1].error) host.passkeyUser = null;
+    } catch (err) {
+      if (host.passkeyUser === uid) host.passkeyUser = null;
+      console.warn('passkey manage failed', err);
+    }
   }
 
   function node(tag, text, css, cls) {
@@ -155,7 +180,7 @@
       var name = node('bdi', k.friendly_name || 'מכשיר', 'font-weight:700');
       info.appendChild(name);
       info.appendChild(node('div', 'הופעל ב-' + day(k.created_at) + (k.last_used_at ? ' · כניסה אחרונה ב-' + day(k.last_used_at) : ''), 'color:var(--ink-soft);font-size:.78rem'));
-      var del = node('button', 'הסרה', 'flex:none', o.btnClass);
+      var del = node('button', 'הסרה', 'flex:none', 'btn btn-ghost');
       del.type = 'button';
       del.setAttribute('aria-label', 'הסרת ' + name.textContent);
       del.addEventListener('click', async function () {
@@ -177,7 +202,7 @@
         ? 'ההפעלה זמינה כרגע בדפדפן ולא מתוך האפליקציה.'
         : 'במכשיר או בדפדפן הזה אין טביעת אצבע או זיהוי פנים זמינים. אפשר להפעיל ממכשיר אחר.', soft));
     } else if (keys) {
-      var add = node('button', keys.length ? 'הפעלה גם במכשיר הזה' : 'הפעלה במכשיר הזה', 'width:100%', o.btnClass);
+      var add = node('button', keys.length ? 'הפעלה גם במכשיר הזה' : 'הפעלה במכשיר הזה', 'width:100%', 'btn btn-ghost');
       add.type = 'button';
       add.addEventListener('click', async function () {
         msg.textContent = '';

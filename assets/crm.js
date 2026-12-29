@@ -2129,7 +2129,7 @@ async function renderMfaSection(){
   renderMfaDevicesBlock(document.getElementById('mfaDevBlock'), s, fb);
   // כניסה עם טביעת אצבע (docs/passkey-login.md). היא במקום הסיסמה, לא במקום האימות שלמעלה
   crmNeed('passkey').then(()=> window.ShukPasskey && ShukPasskey.mountManage({
-    sb, host: document.getElementById('mfaPasskeyBlock'), btnClass: 'btn btn-ghost', titleClass: 'mfa-block-h',
+    sb, host: document.getElementById('mfaPasskeyBlock'), titleClass: 'mfa-block-h',
   })).catch((err)=> console.warn('passkey block failed', err));
 }
 

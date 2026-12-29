@@ -732,14 +732,9 @@
   }
 
   // renderAll: התצוגה והמדף, לפי החשבון הטעון. refresh (אחרי כל פעולה) ו-boot (אחרי בדיקות הכניסה) משתמשים בה
-  let passkeyMounted = false;   // renderAll רץ שוב אחרי כל רכישה
   async function renderAll() {
     renderAccount();
-    if (window.ShukPasskey && !passkeyMounted) {
-      passkeyMounted = true;
-      ShukPasskey.mountManage({ sb, host: el('passkeyCard'), btnClass: 'btn btn-ghost', titleTag: 'h2' })
-        .catch((err) => console.warn('passkey card failed', err));
-    }
+    if (window.ShukPasskey) ShukPasskey.mountManage({ sb, host: el('passkeyCard'), titleTag: 'h2' });
     if (shelfCopy() && account.shelf_enabled) {
       await Promise.all([loadShelf(), loadBought()]);
     }
