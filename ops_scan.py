@@ -25,7 +25,7 @@ import os
 import sys
 from pathlib import Path
 
-from ops_agent.backup import fresh_scan_hours
+from ops_agent.backup import already_scanned
 from ops_agent.config import Settings
 from ops_agent.db import Scanner
 from ops_agent.models import SEVERITIES
@@ -70,13 +70,11 @@ def main() -> int:
               file=sys.stderr)
         return 1
 
-    if args.backup:
-        hours = _already_scanned(settings)
-        if hours is not None:
-            # בלי GITHUB_OUTPUT: צעדי ה-Issue ב-workflow מדלגים כשאין פלט.
-            _emit("### סריקה תפעולית\n\nהגיבוי דילג: סריקה מלאה הסתיימה לפני "
-                  "%.1f שעות. ‏docs/ops-agent.md" % hours)
-            return 0
+    if args.backup and _backup_not_needed(settings):
+        # בלי GITHUB_OUTPUT: צעדי ה-Issue ב-workflow מדלגים כשאין פלט.
+        _emit("### סריקה תפעולית\n\nהגיבוי דילג: המחזור הנוכחי כבר נסרק. "
+              "‏docs/ops-agent.md")
+        return 0
 
     results, findings = scan(settings, ROOT)
 
@@ -107,15 +105,15 @@ def main() -> int:
     return 1 if results and len(failed) == len(results) else 0
 
 
-def _already_scanned(settings) -> float | None:
+def _backup_not_needed(settings) -> bool:
     """בכל כשל של הבדיקה עצמה - סורקים. גיבוי שמדלג בטעות אינו גיבוי."""
     db = Scanner(settings.db_url, settings.statement_timeout_ms)
     try:
         db.connect()
-        return fresh_scan_hours(db)
+        return already_scanned(db)
     except Exception as err:  # noqa: BLE001
         print("::warning::לא ניתן לבדוק מתי רצה הסריקה הקודמת: %s" % err)
-        return None
+        return False
     finally:
         db.close()
 

@@ -11,37 +11,37 @@
 from __future__ import annotations
 
 import sys
-from decimal import Decimal
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from ops_agent.backup import fresh_scan_hours  # noqa: E402
+from ops_agent.backup import cycle_covered  # noqa: E402
 
 failed = 0
 
 
-class _Db:
-    def __init__(self, hours):
-        self.hours = hours
-
-    def one(self, sql, params=None):
-        return {"hours": self.hours}
+def at(day, hour, minute):
+    return datetime(2026, 12, day, hour, minute, tzinfo=timezone.utc)
 
 
-def check(name, hours, skips):
+def check(name, now, last, skips):
     global failed
-    ok = (fresh_scan_hours(_Db(hours)) is not None) == skips
+    ok = cycle_covered(now, last) == skips
     print(("✓ " if ok else "✗ ") + name)
     failed += 0 if ok else 1
 
 
-check("19 דקות אחרי סריקה מלאה - מדלג", Decimal("0.32"), True)
-check("איחור של חמש שעות, רגע לפני המחזור הבא - מדלג", Decimal("5.3"), True)
-check("המחזור הוחמץ - סורק", Decimal("6.6"), False)
-check("יממה בלי סריקה - סורק", Decimal("24"), False)
-check("אין אף סריקה מלאה - סורק", None, False)
+check("19 דקות אחרי סריקת המחזור - מדלג", at(29, 7, 0), at(29, 6, 41), True)
+check("איחור של חמש שעות, לפני המחזור הבא - מדלג", at(29, 5, 55), at(29, 0, 41), True)
+check("בזמן (‏:10), והמחזור הבא עוד לא הגיע - מדלג", at(29, 6, 10), at(29, 0, 41), True)
+check("המחזור של 06:40 הוחמץ והגיבוי ב-07:00 - סורק", at(29, 7, 0), at(29, 0, 41), False)
+check("‏dispatch עוד רץ ב-06:41 - לא מקדימים אותו", at(29, 6, 41), at(29, 0, 41), True)
+check("סריקה ב-06:20 שבגללה pg_cron ויתר - מדלג", at(29, 7, 0), at(29, 6, 20), True)
+check("אחרי חצות, המחזור של 18:40 - מדלג", at(29, 0, 20), at(28, 18, 41), True)
+check("אחרי חצות, המחזור של 18:40 הוחמץ - סורק", at(29, 0, 20), at(28, 12, 41), False)
+check("אין אף סריקה מלאה - סורק", at(29, 7, 0), None, False)
 
 # הדגל מגיע רק מה-schedule: הרצה ידנית ו-dispatch של pg_cron תמיד סורקות.
 workflow = (ROOT / ".github/workflows/ops_agent.yml").read_text(encoding="utf-8")

@@ -14,13 +14,20 @@
 
 from __future__ import annotations
 
-# שש שעות בין מחזורים, ועוד חצי שעה לסריקה ולהפעלה. מעבר לזה מחזור הוחמץ.
-MISSED_CYCLE_HOURS = 6.5
+from datetime import datetime, timedelta, timezone
+
+# התזמון של pg_cron ב-20280521130000: ‏:40, כל שש שעות מחצות UTC.
+_CYCLE = timedelta(hours=6)
+_CYCLE_OFFSET = timedelta(minutes=40)
+# ‏pg_cron מוותר כשסריקה מלאה הסתיימה ב-35 הדקות שלפני המועד: גם היא של המחזור.
+_EARLY = timedelta(minutes=35)
+# הזמן שלוקח ל-dispatch להפעיל את ה-workflow ולסיים, לפני שאומרים "הוחמץ".
+_GRACE = timedelta(minutes=10)
 
 # "מלאה" = הצליחה, ורצו בה לפחות כמו בסריקה הגדולה בשבוע האחרון - אותה הגדרה
 # כמו ב-20280521130000. סריקה חלקית (‏only=) או כזו ש-probe נפלה בה אינה תחליף.
 _LAST_FULL_SCAN_SQL = """
-    select extract(epoch from (now() - max(s.finished_at))) / 3600.0 as hours
+    select now() as now, max(s.finished_at) as last
       from public.ops_scans s
      where s.ok
        and jsonb_array_length(s.probes) >= (
@@ -30,10 +37,19 @@ _LAST_FULL_SCAN_SQL = """
 """
 
 
-def fresh_scan_hours(db) -> float | None:
-    """לפני כמה שעות הסתיימה סריקה מלאה, אם הגיבוי מיותר. ‏`None` = לסרוק."""
-    found = db.one(_LAST_FULL_SCAN_SQL)
-    hours = found["hours"] if found else None
-    if hours is None or float(hours) >= MISSED_CYCLE_HOURS:
-        return None
-    return float(hours)
+def cycle_covered(now: datetime, last: datetime | None) -> bool:
+    """האם הסריקה המלאה האחרונה שייכת למחזור הנוכחי.
+
+    לפי מועד המחזור ולא לפי גיל: ב-07:00, סריקה מ-00:41 היא בת 6.3 שעות
+    והמחזור של 06:40 הוחמץ; ב-05:55 סריקה מאותה שעה היא של המחזור הנוכחי.
+    """
+    if last is None:
+        return False
+    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc) + _CYCLE_OFFSET
+    due = epoch + (now - _GRACE - epoch) // _CYCLE * _CYCLE
+    return last >= due - _EARLY
+
+
+def already_scanned(db) -> bool:
+    row = db.one(_LAST_FULL_SCAN_SQL)
+    return cycle_covered(row["now"], row["last"])
