@@ -331,7 +331,8 @@ const FAIR_USE_SESSION_MIN = 30;
 
 /** כמה הודעות טקסט וקול (וכיתובים על תמונות) נחתמו לסוכן/ת מתחילת התקופה (שעון
  *  ישראל), ושתי התקרות. ב-mid התקופה היא חודש. ב-premium היא **יום**, ויש תקרה
- *  אחת (gabriela_fair_use_daily_premium): הרכה שווה לקשיחה, ולכן אין בה שלב ביניים. לחיצות על כפתורים ותמונות בלי כיתוב אינן נספרות.
+ *  אחת (gabriela_fair_use_daily_premium): הרכה שווה לקשיחה, ולכן אין בה שלב ביניים.
+ *  לחיצות על כפתורים ותמונות בלי כיתוב אינן נספרות.
  *  ‏`limit` היא הרכה (gabriela_fair_use_monthly): מעליה נעצרת רק פתיחה של שיחה
  *  חדשה. ‏`hard` היא הקשיחה (gabriela_fair_use_hard_monthly): מעליה נעצרת גם
  *  שיחה פעילה. שתיהן פנימיות. קשיחה חסרה או נמוכה מהרכה = רכה × FAIR_USE_HARD_FACTOR
@@ -410,8 +411,15 @@ async function fairUseInProgress(agentId: string): Promise<boolean> {
  *      כישלון משאיר את התפיסה, וההודעה הבאה של הסוכן/ת אחרי FAIR_USE_RECLAIM_MS
  *      מנסה שוב. לא מוחקים: מחיקה גרמה לכל תמונה באותו payload לנסות מחדש.
  *  ‏(4) כשל בתפיסה עצמה (הטבלה עוד לא קיימת) - שולחים בלעדיה. עדיפה כפילות
- *      נדירה על שתיקה. */
-async function fairUseAnnounce(agentId: string, from: string, tier: string): Promise<void> {
+ *      נדירה על שתיקה.
+ *  ב-Elite התופס/ת גם מודיע/ה למנהלי הפלטפורמה, פעם אחת ביום לסוכן/ת (לפי הכותרת):
+ *  תקרה יומית כזו היא כמעט תמיד תקלה או שימוש לרעה ולא עבודה רגילה. */
+async function fairUseAnnounce(
+  agent: { id: string; tier?: unknown; display_name?: string | null },
+  from: string,
+): Promise<void> {
+  const agentId = agent.id;
+  const elite = agent.tier === "premium";
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
   let claimed = false;
@@ -436,9 +444,18 @@ async function fairUseAnnounce(agentId: string, from: string, tier: string): Pro
     claimed = !upd.error && (upd.data?.length ?? 0) > 0;
   }
   if (!claimed) return;
+  if (elite) {
+    await notifyPlatformAdminsOnce(adminAlertDb, {
+      type: "ops_alert",
+      title: `גבריאלה: ${agent.display_name || "סוכן/ת"} ב-Elite הגיע/ה לתקרה היומית`,
+      body: "ההודעות הבאות יחכו למחר. כדאי לבדוק אם זו תקלה או שימוש חריג. " +
+        "התקרה ב-pricing_config (gabriela_fair_use_daily_premium).",
+      sinceIso: israelStartIso("day"),
+    });
+  }
   for (let attempt = 0; attempt < FAIR_USE_ANNOUNCE_ATTEMPTS; attempt++) {
     if (attempt) await sleep(1_500);
-    const sent = tier === "premium"
+    const sent = elite
       ? await replyCta(from, FAIR_USE_DAILY_MSG, "לאיזור הסוכנים", `${SITE_BASE}/crm`, agentId, WA_NO_BUTTON)
       : await replyCta(from, FAIR_USE_MSG, PRICING_BUTTON, `${SITE_BASE}/pricing`, agentId, WA_NO_BUTTON);
     if (sent) {
@@ -2984,25 +3001,12 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
   // תיקטע; מעל הקשיחה - הכול, חוץ מכפתור בתוך שיחה פעילה. לפני כל דבר שעולה כסף. ההודעה הנוכחית נרשמה ביומן בלי
   // agent_id (הוא נחתם רק למטה), ולכן המונה הוא ההודעות **שלפניה**.
   // ‏docs/whatsapp-setup.md, "שימוש הוגן".
-  {
-    const tier = String(agent.tier);
-    const level = await fairUseLevel(agent.id, tier);
-    // השיחה הפעילה נבדקת בכל הודעה מעל הרכה (שאילתה אחת), וההכרעה כולה ב-fairUseBlocks.
-    const active = level === "ok" ? false : await fairUseInProgress(agent.id);
-    if (fairUseBlocks(level, isButtonReply(msg), active)) {
-      await fairUseAnnounce(agent.id, from, tier);
-      if (tier === "premium") {
-        // כמעט תמיד תקלה או שימוש לרעה ולא עבודה רגילה. פעם אחת ביום לסוכן/ת (לפי הכותרת).
-        await notifyPlatformAdminsOnce(adminAlertDb, {
-          type: "ops_alert",
-          title: `גבריאלה: ${agent.display_name || "סוכן/ת"} ב-Elite הגיע/ה לתקרה היומית`,
-          body: "ההודעות הבאות יחכו למחר. כדאי לבדוק אם זו תקלה או שימוש חריג. " +
-            "התקרה ב-pricing_config (gabriela_fair_use_daily_premium).",
-          sinceIso: israelStartIso("day"),
-        });
-      }
-      return;
-    }
+  const fairUse = await fairUseLevel(agent.id, String(agent.tier));
+  // השיחה הפעילה נבדקת בכל הודעה מעל הרכה (שאילתה אחת), וההכרעה כולה ב-fairUseBlocks.
+  const active = fairUse === "ok" ? false : await fairUseInProgress(agent.id);
+  if (fairUseBlocks(fairUse, isButtonReply(msg), active)) {
+    await fairUseAnnounce(agent, from);
+    return;
   }
 
   // שם המשרד נטען בשאילתה נפרדת ולא ב-embed‏ (agencies(name)): PostgREST מחזיר

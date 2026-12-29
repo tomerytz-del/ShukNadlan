@@ -61,9 +61,9 @@ Deno.test("שימוש הוגן: נספרים רק טקסט וקול, וכפתו�
 
   // השער: תקרה (רכה/קשיחה), כפתור ושיחה פעילה, ולפני המודל.
   const src = await Deno.readTextFile(new URL("./index.ts", import.meta.url));
-  const gate = src.indexOf("const tier = String(agent.tier);");
-  const level = src.indexOf("await fairUseLevel(agent.id, tier)", gate);
-  const rule = src.indexOf("fairUseBlocks(level, isButtonReply(msg), active)", gate);
+  const gate = src.indexOf("const fairUse = await fairUseLevel(");
+  const level = src.indexOf("await fairUseLevel(agent.id, String(agent.tier))", gate);
+  const rule = src.indexOf("fairUseBlocks(fairUse, isButtonReply(msg), active)", gate);
   const model = src.indexOf("runAgentTurn(", gate);
   if (gate < 0 || level < 0 || rule < 0) fail("השער אינו בודק תקרה, כפתור ושיחה פעילה");
   if (model < 0 || rule > model) fail("השער אחרי המודל");
