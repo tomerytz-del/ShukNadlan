@@ -1,7 +1,8 @@
 // השיחה החיה עם גבריאלה: node --experimental-strip-types scripts/gabriela_live_test.ts
 import { readFileSync } from "node:fs";
 import { actionsNote, asManyAsSaid, filesNote, knownNote, liveItems, openQuestion, pickCards, resumeNote, said, spokenFirst } from "../supabase/functions/gabriela-live-llm/items.ts";
-import { cmaCard, cmaMatches, cmaPlace } from "../supabase/functions/whatsapp-webhook/cma-live.ts";
+import { CMA_OFFER, cmaAskLine, cmaCard, cmaEmpty, cmaMatches, cmaPlace, factNote, mergeNotes, notesText, sameSubject, similarDeals } from "../supabase/functions/whatsapp-webhook/cma-live.ts";
+import { cmaRequestId, cmaRequestText } from "../supabase/functions/whatsapp-webhook/cma-request.ts";
 import { agendaCut } from "../supabase/functions/whatsapp-webhook/agenda-cut.ts";
 import { agendaCards, allClientsCard, clientCard, formCard, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard, totalsIn } from "../supabase/functions/whatsapp-webhook/live-screen.ts";
 import { agentToolMutates } from "../supabase/functions/whatsapp-webhook/lookup_turn.ts";
@@ -159,7 +160,7 @@ for (const t of CHECKED_BEFORE_YES) {
   const at = agent.indexOf(`async function ${fn}(`);
   const body = agent.slice(at, agent.indexOf("\n}\n", at));
   const stop = body.search(/if \(ctx\.dryRun\) return (?:\{ ok: true|await check\w*Import)/);
-  const write = body.search(/\.(insert|update|upsert|delete)\(|runImportJob\(|runLeadImport\(|takeImagesForNewProperty|agent_showcase_add_properties|clientFollowupPlan\(|property_images_append|runExternalUpload\(|sendCtaUrl\(/);
+  const write = body.search(/\.(insert|update|upsert|delete)\(|runImportJob\(|runLeadImport\(|takeImagesForNewProperty|agent_showcase_add_properties|clientFollowupPlan\(|property_images_append|runExternalUpload\(|sendCmaReport\(/);
   eq(`${t} עוצר לפני הכתיבה הראשונה`, [LIVE_WRITES.has(t), stop > 0 && stop < write], [true, true]);
 }
 eq("נשארה דקה, פעם אחת", [lastMinute(90_000, []), lastMinute(60_000, []), lastMinute(20_000, []), lastMinute(-1, []), lastMinute(50_000, [{ role: "assistant", content: "נשארה לנו בערך דקה. לשמור?" }])],
@@ -291,6 +292,25 @@ eq("בלי סוכן/ת ברירת מחדל", src.includes("GABRIELA_LIVE_TEST_AG
   eq("אישור לשלוח", ["כן", "תשלחי", "כן, שלחי לי אותו בוואטסאפ", "כן, תשלחי ללקוח"].map((t) => isAssent(t, false, namedInQuestion(SEND))), [true, true, true, false]);
   eq("תשלחי אינו אישור לשמירה", isAssent("תשלחי", false, namedInQuestion([{ tool: "create_client", input: {} }])), false);
   eq("שאלת השליחה", [plainSaveQuestion("לשלוח לך לוואטסאפ את הדוח על האגוז 28?", SEND), savedSentence("cma_send_whatsapp", {}, { ok: true, title: "האגוז 28, עפולה" })], [true, "שלחתי לך לוואטסאפ את הדוח על האגוז 28, עפולה."]);
+  eq("השאלות של הקוד הן אישור לשליחה", [CMA_OFFER, "הטווח 925,000 עד 1,258,000. " + CMA_OFFER, cmaAskLine("עלייה 7, עפולה")].map((q) => plainSaveQuestion(q, SEND)), [true, true, true]);
+  const key = "0a1b2c3d" + "4".repeat(24);
+  eq("ההודעה המוכנה מזוהה בוואטסאפ", [cmaRequestId(cmaRequestText("עלייה 7, עפולה", key)), cmaRequestId("שלחי לי את הדוח"), cmaRequestId("תגידי, " + cmaRequestText("x", key))], ["0a1b2c3d", null, null]);
+  eq("אותו דוח", [sameSubject({ ...s, rooms: 3, features: ["a", "b"] }, { ...s, rooms: "3", features: ["b", "a"] }), sameSubject({ ...s, price: 1 }, { ...s, price: 2 })], [true, false]);
+  eq("דוח ריק", [{ data_coverage: { status: "no_location" } }, { data_coverage: { status: "no_location" }, board_supply: { status: "ok" } }, { data_coverage: { status: "ok" } }, { data_coverage: { status: "no_location", has_neighborhood_statistics: true } }, { data_coverage: { status: "no_location", city_comparables_total: 147 } }].map((r) => cmaEmpty({ comparables: [], ...r })), [true, false, false, false, false]);
+  const found = factNote("market_deals_lookup", { street: "הרצל", rooms: 3, sort: "price_desc" }, { ok: true, city: "עפולה", mode: "street", months: 24, total_found: 9, order: "price_desc", deals: [{ rooms: 3, sale_price: 1 }] })!;
+  eq("הזיכרון אומר מה חיפשו", ["רחוב הרצל", "רק 3 חדרים", "נמצאו 9, כאן 1 היקרות"].every((x) => found.text.includes(x)), true);
+  eq("בלי חדרים ושטח אין דומות", similarDeals([{ rooms: 4, property_type: "דירה" }], { rooms: null, size: null, house: true, land: false }).length, 0);
+  // אומן, 29.12.2026: ארבעה בתים דומים מתוך שמונה עסקאות
+  const deals = [[5, 217, 2500000], [6, 160, 2500000], [5, 220, 1800000], [7, 199, 2378000], [3, 80, 900000], [null, 500, 700000, "קרקע"]].map(([rooms, size_sqm, sale_price, t]) => ({ rooms, size_sqm, sale_price, property_type: t || "דירה" }));
+  eq("דומות ביישוב", [similarDeals(deals, { rooms: 5, size: 200, house: true, land: false }).length, similarDeals(deals, { rooms: 3, size: null, house: false, land: false }).length, similarDeals(deals, { rooms: null, size: null, house: false, land: true }).length], [4, 1, 1]);
+  const note = factNote("cma_report", {}, { ok: true, cma_report_id: key, subject: { ...s, asking_price: 1270000 }, price_estimate: { approx: 1085000, from: 925000, to: 1258000 } })!;
+  eq("זיכרון של דוח", ["1,085,000", "925,000", "1,270,000", key].every((x) => note.text.includes(x)) && note.key === key, true);
+  const rent = factNote("rent_cma_address", {}, { ok: true, report_type: "rent_asking_prices", unit: "₪ לחודש, מבוקש", cma_report_id: key, subject: s, stats: { median: 4000, p25: 3600, p75: 4500 } })!;
+  eq("זיכרון של שכירות", rent.text.includes("שכירות") && rent.text.includes("4,000") && rent.text.includes("לחודש, מבוקש") && !rent.text.includes("אין דוח"), true);
+  const town = factNote("cma_report_address", {}, { ok: true, subject: s, no_report_guidance: "x", town_deals: { months: 36, total: 8, similar: 4, from: 1800000, to: 2500000 } })!;
+  eq("זיכרון של יישוב", town.text.includes("8 עסקאות, מהן 4 דומות ב-1,800,000 עד 2,500,000"), true);
+  eq("מה לא נזכר", [factNote("cma_report", {}, { ok: false }), factNote("list_clients", {}, { ok: true }), factNote("market_deals_lookup", {}, { ok: true, deals: [] }), notesText([])], [null, null, null, ""]);
+  eq("ארבע האחרונות, כל אחת פעם אחת", mergeNotes(["1", "2", "3", "4"].map((k) => ({ key: k, text: "" })), [{ key: "2", text: "x" }, { key: "5", text: "" }]).map((n) => n.key), ["3", "4", "2", "5"]);
 }
 
 // "כן" בלי מודל: רק על שאלת שמירה אחת, ורק תוצאה שאין בה מה לספר
