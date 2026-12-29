@@ -60,6 +60,7 @@ export function voiceReplyEnabled(): boolean {
 }
 
 const VOICE_DAILY_CAP_DEFAULT = 30;
+const VOICE_DAILY_CAP_PREMIUM_DEFAULT = 50;
 const VOICE_GLOBAL_CAP_DEFAULT = 1000;
 
 // deno-lint-ignore no-explicit-any
@@ -93,14 +94,18 @@ export function quotaDecision(agentUsed: number, globalUsed: number, agentCap: n
  * ב-pricing_config. נספר כל ניסיון שהגיע ל-ElevenLabs (שורה msg_type = 'voice'),
  * גם כשנכשל אחר כך - שם כבר שולם. כשל בקריאה = לא מקריאים.
  */
-export async function checkVoiceQuota(db: Db, agentId: string): Promise<VoiceQuota> {
+export async function checkVoiceQuota(db: Db, agentId: string, tier: string): Promise<VoiceQuota> {
+  // ב-Elite תקרה נפרדת (תומר, 29.12.2026)
+  const [capKey, capDefault] = tier === "premium"
+    ? ["gabriela_voice_daily_cap_premium", VOICE_DAILY_CAP_PREMIUM_DEFAULT] as const
+    : ["gabriela_voice_daily_cap", VOICE_DAILY_CAP_DEFAULT] as const;
   try {
     const since = israelStartIso("day");
     const voiceRows = () => db.from("whatsapp_messages").select("id", { count: "exact", head: true })
       .eq("direction", "out").eq("msg_type", "voice").gte("created_at", since);
     const [cfg, mine, all] = await Promise.all([
       db.from("pricing_config").select("key, value")
-        .in("key", ["gabriela_voice_daily_cap", "gabriela_voice_daily_global_cap"]),
+        .in("key", [capKey, "gabriela_voice_daily_global_cap"]),
       voiceRows().eq("agent_id", agentId),
       voiceRows(),
     ]);
@@ -112,7 +117,7 @@ export async function checkVoiceQuota(db: Db, agentId: string): Promise<VoiceQuo
     return quotaDecision(
       mine.count ?? 0,
       all.count ?? 0,
-      num("gabriela_voice_daily_cap", VOICE_DAILY_CAP_DEFAULT),
+      num(capKey, capDefault),
       num("gabriela_voice_daily_global_cap", VOICE_GLOBAL_CAP_DEFAULT),
     );
   } catch (err) {
