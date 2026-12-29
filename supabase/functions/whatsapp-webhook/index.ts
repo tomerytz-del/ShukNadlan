@@ -290,11 +290,15 @@ const TIER_REQUIRED_MSG =
    (fairUseAnnounce). בלי מספר הסרטונים: הוא מוצג בדף ונבדק שם, ועותק כאן היה
    מתיישן בשקט. */
 const FAIR_USE_ELITE_PITCH =
-  "ב-Elite אין תקרה, ויש גם סרטונים שיווקיים כלולים בחודש, הדמיות וחיפוש עסקאות לפי כתובת.";
+  "ב-Elite השימוש ההוגן רחב בהרבה, ויש גם סרטונים שיווקיים כלולים בחודש, הדמיות וחיפוש עסקאות לפי כתובת.";
 const FAIR_USE_MSG =
   "הגעת החודש לתקרת השימוש ההוגן של מסלול PROFESSIONAL בעוזרת בוואטסאפ. " +
   "היא חוזרת בתחילת החודש הבא. " + FAIR_USE_ELITE_PITCH +
   " בינתיים אפשר להמשיך לעבוד באיזור הסוכנים. לשדרוג:";
+/** ‏Elite: תקרה יומית נגד שימוש לרעה, בלי הצעת שדרוג ובלי מספר (תומר, 29.12.2026). */
+const FAIR_USE_DAILY_MSG =
+  "הגעת להיום לתקרת השימוש ההוגן בעוזרת בוואטסאפ. היא חוזרת מחר, " +
+  "ובינתיים אפשר להמשיך לעבוד באיזור הסוכנים:";
 const FAIR_USE_NOTICES: ReadonlyArray<{ threshold: 75 | 90 | 100; body: string }> = [
   // ‏100%: מי שחצה/תה את הרכה **בתוך** שיחה פעילה ממשיך/ה לעבוד, ובלי ההודעה הזו
   // היה/הייתה נעצר/ת בקשיחה באמצע פעולה בלי אזהרה.
@@ -308,6 +312,8 @@ const FAIR_USE_NOTICES: ReadonlyArray<{ threshold: 75 | 90 | 100; body: string }
     body: "הגעת ל-75% מהשימוש ההוגן של PROFESSIONAL בעוזרת החודש. " + FAIR_USE_ELITE_PITCH + " לשדרוג:" },
 ];
 const FAIR_USE_DEFAULT = 200;
+/** התקרה היומית ב-Elite כשאין ערך במסד (gabriela_fair_use_daily_premium). */
+const FAIR_USE_DAILY_PREMIUM_DEFAULT = 150;
 /** התקרה הקשיחה כשאין ערך במסד: רבע מעל התקרה הרכה. */
 const FAIR_USE_HARD_FACTOR = 1.25;
 /** כמה פעמים מנסים לשלוח את הודעת החסימה (fairUseAnnounce). כל ניסיון הוא כבר
@@ -323,19 +329,21 @@ const FAIR_USE_RECLAIM_MS = 2 * 60_000;
  *  מכפתור (fairUseBlocks ב-inbound-kind.ts). */
 const FAIR_USE_SESSION_MIN = 30;
 
-/** כמה הודעות טקסט וקול (וכיתובים על תמונות) נחתמו לסוכן/ת החודש (שעון
- *  ישראל), ושתי התקרות. לחיצות על כפתורים ותמונות בלי כיתוב אינן נספרות.
+/** כמה הודעות טקסט וקול (וכיתובים על תמונות) נחתמו לסוכן/ת מתחילת התקופה (שעון
+ *  ישראל), ושתי התקרות. ב-mid התקופה היא חודש. ב-premium היא **יום**, ויש תקרה
+ *  אחת (gabriela_fair_use_daily_premium): הרכה שווה לקשיחה, ולכן אין בה שלב ביניים. לחיצות על כפתורים ותמונות בלי כיתוב אינן נספרות.
  *  ‏`limit` היא הרכה (gabriela_fair_use_monthly): מעליה נעצרת רק פתיחה של שיחה
  *  חדשה. ‏`hard` היא הקשיחה (gabriela_fair_use_hard_monthly): מעליה נעצרת גם
  *  שיחה פעילה. שתיהן פנימיות. קשיחה חסרה או נמוכה מהרכה = רכה × FAIR_USE_HARD_FACTOR
  *  או הרכה עצמה, כך שהקשיחה לעולם אינה מתחת לרכה. */
-async function fairUseUsage(agentId: string): Promise<{ used: number; limit: number; hard: number }> {
-  const monthStart = israelStartIso("month");
+async function fairUseUsage(agentId: string, tier: string): Promise<{ used: number; limit: number; hard: number }> {
+  const daily = tier === "premium";
+  const since = israelStartIso(daily ? "day" : "month");
   const counted = () => supabase.from("whatsapp_messages").select("id", { count: "exact", head: true })
-    .eq("agent_id", agentId).eq("direction", "in").gte("created_at", monthStart);
+    .eq("agent_id", agentId).eq("direction", "in").gte("created_at", since);
   const [{ data: cfg }, typed, captions] = await Promise.all([
     supabase.from("pricing_config").select("key, value")
-      .in("key", ["gabriela_fair_use_monthly", "gabriela_fair_use_hard_monthly"]),
+      .in("key", ["gabriela_fair_use_monthly", "gabriela_fair_use_hard_monthly", "gabriela_fair_use_daily_premium"]),
     counted().in("msg_type", FAIR_USE_COUNTED_TYPES as string[]),
     // ‏like '_%' = body לא ריק (null אינו עונה ל-like).
     counted().in("msg_type", FAIR_USE_CAPTION_TYPES as string[]).like("body", "_%"),
@@ -345,17 +353,22 @@ async function fairUseUsage(agentId: string): Promise<{ used: number; limit: num
     const v = Number((cfg || []).find((r: { key: string }) => r.key === key)?.value);
     return Number.isFinite(v) && v > 0 ? v : null;
   };
+  const used = (typed.count ?? 0) + (captions.count ?? 0);
+  if (daily) {
+    const cap = num("gabriela_fair_use_daily_premium") ?? FAIR_USE_DAILY_PREMIUM_DEFAULT;
+    return { used, limit: cap, hard: cap };
+  }
   const limit = num("gabriela_fair_use_monthly") ?? FAIR_USE_DEFAULT;
   const hard = Math.max(limit, num("gabriela_fair_use_hard_monthly") ?? Math.round(limit * FAIR_USE_HARD_FACTOR));
-  return { used: (typed.count ?? 0) + (captions.count ?? 0), limit, hard };
+  return { used, limit, hard };
 }
 
-/** איפה ההודעה הנוכחית ביחס לתקרות: סופרת את ההודעות שכבר נחתמו לסוכן/ת החודש
+/** איפה ההודעה הנוכחית ביחס לתקרות: סופרת את ההודעות שכבר נחתמו לסוכן/ת בתקופה
  *  (ההודעה הנוכחית עדיין לא), ולכן >= ולא >. ‏"soft" - מעל הרכה, "hard" - מעל
  *  הקשיחה. כשל בקריאה = "ok" (לא חוסמים). */
-async function fairUseLevel(agentId: string): Promise<"ok" | "soft" | "hard"> {
+async function fairUseLevel(agentId: string, tier: string): Promise<"ok" | "soft" | "hard"> {
   try {
-    const { used, limit, hard } = await fairUseUsage(agentId);
+    const { used, limit, hard } = await fairUseUsage(agentId, tier);
     return used >= hard ? "hard" : used >= limit ? "soft" : "ok";
   } catch (err) {
     console.error("fair use check failed", err);
@@ -398,7 +411,7 @@ async function fairUseInProgress(agentId: string): Promise<boolean> {
  *      מנסה שוב. לא מוחקים: מחיקה גרמה לכל תמונה באותו payload לנסות מחדש.
  *  ‏(4) כשל בתפיסה עצמה (הטבלה עוד לא קיימת) - שולחים בלעדיה. עדיפה כפילות
  *      נדירה על שתיקה. */
-async function fairUseAnnounce(agentId: string, from: string): Promise<void> {
+async function fairUseAnnounce(agentId: string, from: string, tier: string): Promise<void> {
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
   let claimed = false;
@@ -425,7 +438,10 @@ async function fairUseAnnounce(agentId: string, from: string): Promise<void> {
   if (!claimed) return;
   for (let attempt = 0; attempt < FAIR_USE_ANNOUNCE_ATTEMPTS; attempt++) {
     if (attempt) await sleep(1_500);
-    if (await replyCta(from, FAIR_USE_MSG, PRICING_BUTTON, `${SITE_BASE}/pricing`, agentId, WA_NO_BUTTON)) {
+    const sent = tier === "premium"
+      ? await replyCta(from, FAIR_USE_DAILY_MSG, "לאיזור הסוכנים", `${SITE_BASE}/crm`, agentId, WA_NO_BUTTON)
+      : await replyCta(from, FAIR_USE_MSG, PRICING_BUTTON, `${SITE_BASE}/pricing`, agentId, WA_NO_BUTTON);
+    if (sent) {
       await supabase.from("gabriela_fair_use_blocks").update({ sent_at: new Date().toISOString() })
         .eq("agent_id", agentId);
       return;
@@ -441,7 +457,7 @@ async function fairUseAnnounce(agentId: string, from: string): Promise<void> {
 async function maybeFairUseNotice(agent: { id: string; tier?: unknown }, from: string): Promise<void> {
   if (String(agent.tier ?? "") !== "mid") return;
   try {
-    const { used, limit, hard } = await fairUseUsage(agent.id);
+    const { used, limit, hard } = await fairUseUsage(agent.id, "mid");
     const pct = (used / limit) * 100;
     const notice = FAIR_USE_NOTICES.find((n) => pct >= n.threshold);
     if (!notice) return;
@@ -2959,21 +2975,32 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
     await handleCadenceTap(agent.id, from, cadenceId);
     return;
   }
-  // שימוש הוגן ב-PROFESSIONAL (9.11.2026): שתי תקרות חודשיות, רק ל-mid; ב-Elite
-  // אין. הערכים ב-pricing_config (gabriela_fair_use_monthly, ‏_hard_monthly) והם
+  // שימוש הוגן: ב-PROFESSIONAL שתי תקרות חודשיות (9.11.2026), וב-Elite תקרה יומית
+  // אחת נגד שימוש לרעה (29.12.2026). הערכים ב-pricing_config (gabriela_fair_use_*) והם
   // **פנימיים** - דף המסלולים אומר "שימוש הוגן" בלי מספר, וגם ההודעות אינן נוקבות בהם.
   // ‏**נספר** רק טקסט וקול שהסוכן/ת יזם/ה (FAIR_USE_COUNTED_TYPES, וכיתוב על
   // תמונה), לא לחיצות ולא תמונות. ‏**נעצר** (fairUseBlocks ב-inbound-kind.ts):
   // מעל הרכה - רק פתיחה של שיחה חדשה, וכפתור עובר תמיד, כדי ששום פעולה לא
   // תיקטע; מעל הקשיחה - הכול, חוץ מכפתור בתוך שיחה פעילה. לפני כל דבר שעולה כסף. ההודעה הנוכחית נרשמה ביומן בלי
   // agent_id (הוא נחתם רק למטה), ולכן המונה הוא ההודעות **שלפניה**.
-  // ‏docs/whatsapp-setup.md, "שימוש הוגן ב-PROFESSIONAL".
-  if (String(agent.tier) === "mid") {
-    const level = await fairUseLevel(agent.id);
+  // ‏docs/whatsapp-setup.md, "שימוש הוגן".
+  {
+    const tier = String(agent.tier);
+    const level = await fairUseLevel(agent.id, tier);
     // השיחה הפעילה נבדקת בכל הודעה מעל הרכה (שאילתה אחת), וההכרעה כולה ב-fairUseBlocks.
     const active = level === "ok" ? false : await fairUseInProgress(agent.id);
     if (fairUseBlocks(level, isButtonReply(msg), active)) {
-      await fairUseAnnounce(agent.id, from);
+      await fairUseAnnounce(agent.id, from, tier);
+      if (tier === "premium") {
+        // כמעט תמיד תקלה או שימוש לרעה ולא עבודה רגילה. פעם אחת ביום לסוכן/ת (לפי הכותרת).
+        await notifyPlatformAdminsOnce(adminAlertDb, {
+          type: "ops_alert",
+          title: `גבריאלה: ${agent.display_name || "סוכן/ת"} ב-Elite הגיע/ה לתקרה היומית`,
+          body: "ההודעות הבאות יחכו למחר. כדאי לבדוק אם זו תקלה או שימוש חריג. " +
+            "התקרה ב-pricing_config (gabriela_fair_use_daily_premium).",
+          sinceIso: israelStartIso("day"),
+        });
+      }
       return;
     }
   }
@@ -3547,7 +3574,7 @@ async function playTextTurn(opts: {
   const speak = !!opts.voiceNote && !voiceOff;
   // הודעה קולית שהתשובה אליה תצא בכתב עוד לפני ההקראה (הדילוגים שאחריה: "voice reply skipped")
   if (voiceOff) console.log("voice reply off", agent.id, voiceOff);
-  const voiceQuota = speak ? checkVoiceQuota(supabase, agent.id) : null;
+  const voiceQuota = speak ? checkVoiceQuota(supabase, agent.id, String(agent.tier ?? "")) : null;
   conv.address_note = addressNote(gender, speak);
   let answer: string;
   const outbox: OutboxItem[] = [];

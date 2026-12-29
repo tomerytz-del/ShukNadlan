@@ -61,12 +61,16 @@ Deno.test("שימוש הוגן: נספרים רק טקסט וקול, וכפתו�
 
   // השער: תקרה (רכה/קשיחה), כפתור ושיחה פעילה, ולפני המודל.
   const src = await Deno.readTextFile(new URL("./index.ts", import.meta.url));
-  const gate = src.indexOf('if (String(agent.tier) === "mid") {');
-  const level = src.indexOf("await fairUseLevel(agent.id)", gate);
+  const gate = src.indexOf("const tier = String(agent.tier);");
+  const level = src.indexOf("await fairUseLevel(agent.id, tier)", gate);
   const rule = src.indexOf("fairUseBlocks(level, isButtonReply(msg), active)", gate);
   const model = src.indexOf("runAgentTurn(", gate);
   if (gate < 0 || level < 0 || rule < 0) fail("השער אינו בודק תקרה, כפתור ושיחה פעילה");
   if (model < 0 || rule > model) fail("השער אחרי המודל");
+  // Elite: תקרה יומית משלו, והודעה בלי הצעת שדרוג.
+  if (!src.includes('israelStartIso(daily ? "day" : "month")')) fail("Elite אינו נספר ליום");
+  if (!src.includes('num("gabriela_fair_use_daily_premium")')) fail("אין תקרה ל-Elite");
+  if (/ב-Elite אין תקרה/.test(src)) fail("הבטחה שאין תקרה ב-Elite");
   // הודעת החסימה עוברת דרך התפיסה, ובלי מחיקה (מחיקה = כל הודעה ב-payload מנסה מחדש).
   const announce = src.slice(src.indexOf("async function fairUseAnnounce"), src.indexOf("async function maybeFairUseNotice"));
   if (!announce.includes('from("gabriela_fair_use_blocks")')) fail("אין תפיסה להודעת החסימה");
