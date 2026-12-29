@@ -1,7 +1,7 @@
 // הכרטיסים שעולים למסך בשיחה החיה: ניקוי, מי נאמר/ה בשם, ומה לפתוח.
 import type { ScreenCard } from "../whatsapp-webhook/live-screen.ts";
 import { fuzzyMatches, words } from "../whatsapp-webhook/fuzzy-text.ts";
-import { LAST_MINUTE, type LiveMessage } from "./speech.ts";
+import { type LiveMessage, questionText, RESUMING } from "./speech.ts";
 
 export type LiveItem = { title: string; label: string; url: string };
 
@@ -119,10 +119,6 @@ export function openQuestion(c: LiveContext): { text: string; pending: LiveActio
   if (pending.some((a) => a.tool.startsWith("agenda_"))) return null;
   return { text: `${RESUMING} ${questionText(last.content)}`, pending };
 }
-const RESUMING = "ממשיכים.";
-/** תשובה שנשמעה, כדי לומר אותה שוב: בלי "ממשיכים", בלי "נשארה דקה" ובלי מילת הביניים ("אוקיי, רגע...") שלפניה. */
-export const questionText = (said: string): string =>
-  [RESUMING, ...LAST_MINUTE].reduce((t, s) => t.replace(s, ""), said).replace(/\s+/g, " ").trim().replace(/^(?:[^.?!]{1,20}\.\.\.\s*)+/, "");
 
 /** מה הועלה ב-+ ועוד לא נרשם על נכס. ההסכם לפי מזהה בלבד: יש בו פרטים של הבעלים. */
 export function filesNote(images: number, agreements: readonly { id: string }[], imports: readonly { note: string }[] = []): string {

@@ -150,7 +150,7 @@ export function isAssent(text: string, cancelling = false, named: ReadonlySet<st
 }
 const NONE: ReadonlySet<string> = new Set();
 
-const TARGET = /^(client_id|property_id|deal_type)$/;
+const TARGET = /^(client_id|property_id)$/;
 const FIELD_NAMES: [RegExp, string][] = [[/^(min|max)_price$/, "התקציב"], [/^price$/, "המחיר"], [/^phone$/, "הטלפון המספר"]];
 /**
  * "כן, לעדכן את התקציב שלו": חזרה על מה שנשאל, בלי פרט חדש. רק בעדכון אחד של שדה אחד: כשמחכים תקציב וטלפון,
@@ -241,6 +241,12 @@ const asText = (v: unknown): string =>
 export const sameInput = (a: Record<string, unknown>, b: Record<string, unknown>) =>
   asText({ ...a, description: null }) === asText({ ...b, description: null });
 
+/** כל הפרטים שבקריאה הזו כבר היו בפעולה שרצה. */
+export function within(input: Record<string, unknown>, ran: Record<string, unknown>): boolean {
+  const given = filled(input);
+  return given.length > 1 && given.every(([k, v]) => asText(v) === asText(ran[k]));
+}
+
 type DoneAction = { tool: string; input: Record<string, unknown>; status: string; result: { ok?: boolean } | null };
 /**
  * כבר נשמר בשיחה הזו, עם אותם פרטים. ב-25.12.2026 "תחפשי לו התאמות" קיבל שוב את שאלת התקציב שנשמר דקה
@@ -251,10 +257,7 @@ type DoneAction = { tool: string; input: Record<string, unknown>; status: string
 export function alreadyDone(actions: readonly DoneAction[], tool: string, input: Record<string, unknown>): boolean {
   if (!/^(create_property|create_client|update_property|update_client)$/.test(tool)) return false;
   const last = actions.filter((a) => a.tool === tool && a.status === "done" && a.result?.ok === true).at(-1);
-  if (!last) return false;
-  if (!tool.startsWith("update_")) return asText(last.input) === asText(input);
-  const given = filled(input);
-  return given.length > 1 && given.every(([k, v]) => asText(v) === asText(last.input[k]));
+  return !!last && (tool.startsWith("update_") ? within(input, last.input) : asText(last.input) === asText(input));
 }
 
 // מה שמותר להתעלם ממנו: מזהים, מה שכבר על המסך, והנחיות שהמשפט המוכן ממלא. **כל שדה אחר מחזיר למודל**

@@ -12322,7 +12322,7 @@ async function toolAgendaList(ctx: ToolContext, input: Record<string, unknown>) 
     ? ` על המסך ${lateShown} מתוך ${overdue} שבאיחור: כשאומרים כמה באיחור, לומר גם את זה ("47 באיחור, 12 האחרונים על המסך").`
     : "";
   // 29.12.2026: 33 באיחור ירדו ל-24, והיא השוותה ל-32 הפתוחות ואמרה "המספר לא ירד"
-  const countNote = overdue && range !== "overdue"
+  const countNote = overdue && !query && (range === "today" || range === "open") // רק כשכל האיחורים בספירה
     ? ` ${total + showingOut.length} פתוחים, ומתוכם ${overdue} באיחור: שני מספרים שונים. כמה נשארו באיחור או כמה ירד - רק overdue_total מול מספר האיחורים שנאמר קודם.`
     : "";
   const failNote = showingsFailed ? " סיורי המיניסייט לא נטענו - אל תאמרי שאין סיור." : "";

@@ -1,13 +1,13 @@
 // השיחה החיה עם גבריאלה: node --experimental-strip-types scripts/gabriela_live_test.ts
 import { readFileSync } from "node:fs";
-import { actionsNote, asManyAsSaid, filesNote, knownNote, liveItems, openQuestion, pickCards, questionText, resumeNote, said, spokenFirst } from "../supabase/functions/gabriela-live-llm/items.ts";
+import { actionsNote, asManyAsSaid, filesNote, knownNote, liveItems, openQuestion, pickCards, resumeNote, said, spokenFirst } from "../supabase/functions/gabriela-live-llm/items.ts";
 import { agendaCut } from "../supabase/functions/whatsapp-webhook/agenda-cut.ts";
 import { agendaCards, allClientsCard, clientCard, formCard, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard, totalsIn } from "../supabase/functions/whatsapp-webhook/live-screen.ts";
 import { agentToolMutates } from "../supabase/functions/whatsapp-webhook/lookup_turn.ts";
-import { asksAgain, namedInQuestion, plainSaveQuestion, savedSentence, alreadyDone, changedList, CHECKED_BEFORE_YES, confirmedInput, isAssent, isCancel, LIVE_READS, LIVE_WRITES, outboxCards, requestAfterYes, sameInput, savedCards, savesSomething } from "../supabase/functions/whatsapp-webhook/live-actions.ts";
+import { asksAgain, namedInQuestion, plainSaveQuestion, savedSentence, alreadyDone, changedList, CHECKED_BEFORE_YES, confirmedInput, isAssent, isCancel, LIVE_READS, LIVE_WRITES, outboxCards, requestAfterYes, sameInput, savedCards, savesSomething, within } from "../supabase/functions/whatsapp-webhook/live-actions.ts";
 import { boardStatusFields, presentBoardListings } from "../supabase/functions/whatsapp-webhook/board-listings.ts";
 import { demandCard } from "../supabase/functions/whatsapp-webhook/demand-matches.ts";
-import { chunk, cleanForSpeech, fillerReply, forVoice, lastMinute, recapOf, RESUME_TEXT, SentenceBuffer, SpokenLimit, splitMessages } from "../supabase/functions/gabriela-live-llm/speech.ts";
+import { chunk, cleanForSpeech, fillerReply, forVoice, lastMinute, questionText, recapOf, RESUME_TEXT, SentenceBuffer, SpokenLimit, splitMessages } from "../supabase/functions/gabriela-live-llm/speech.ts";
 
 let failed = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -51,9 +51,9 @@ eq("עיצוב ואימוג'י", cleanForSpeech("*דנה* 🏠 [laughs] כהן")
 eq("הוראות המערכת של ElevenLabs אינן נכנסות", splitMessages([
   { role: "system", content: "x" }, { role: "assistant", content: "היי" }, { role: "user", content: "כמה לקוחות" },
   { role: "assistant", content: "שלושה" }, { role: "user", content: "ומי" }, { role: "user", content: "הראשון?" },
-]), { history: [{ role: "user", content: "כמה לקוחות" }, { role: "assistant", content: "שלושה" }], userText: "ומי הראשון?", turn: 2, asked: false, resuming: false, all: [{ role: "assistant", content: "היי" }, { role: "user", content: "כמה לקוחות" }, { role: "assistant", content: "שלושה" }] });
+]), { history: [{ role: "user", content: "כמה לקוחות" }, { role: "assistant", content: "שלושה" }], userText: "ומי הראשון?", turn: 2, asked: false, reply: "שלושה", resuming: false, all: [{ role: "assistant", content: "היי" }, { role: "user", content: "כמה לקוחות" }, { role: "assistant", content: "שלושה" }] });
 eq("שתיקה אינה משפט", splitMessages([{ role: "assistant", content: "היי" }, { role: "user", content: "..." }]).userText, "");
-eq("בלי הודעה", splitMessages(null), { history: [], userText: "", turn: 0, asked: false, resuming: false, all: [] });
+eq("בלי הודעה", splitMessages(null), { history: [], userText: "", turn: 0, asked: false, reply: "", resuming: false, all: [] });
 eq("צורת החלק", JSON.parse(chunk("a", "m", { content: "x" }).slice(6)).choices[0].delta.content, "x");
 
 const src = readFileSync("supabase/functions/gabriela-live-llm/index.ts", "utf8");
@@ -94,6 +94,17 @@ for (const [t, want] of [["1,450,000?", "מיליון ו-450 אלף?"], ["בין
 eq("כמה מילות ביניים הן תשובה אחת", splitMessages([{ role: "user", content: "נכס" }, { role: "assistant", content: "אוקיי... בודקת..." }, { role: "assistant", content: "לשמור?" }, { role: "user", content: "כן" }]).turn, 1);
 const ask = (q: string, u: string) => splitMessages([{ role: "assistant", content: "היי" }, { role: "user", content: "נכס" }, { role: "assistant", content: q }, { role: "user", content: u }]);
 eq("שאלה שנקטעה לא נשמעה", [ask("לשמור?", "כן").asked, ask("לשמור דירת...", "כן").asked, ask("לשמור?", "כן").turn], [true, false, 2]);
+{
+  const after = (...more: string[]) => {
+    const r = splitMessages(["היי", "נכס", "אוקיי, רגע... לשמור?", ...more].map((content, i) => ({ role: i % 2 ? "user" : "assistant", content })));
+    return [r.turn, r.asked, questionText(r.reply)];
+  };
+  eq("רגע ומה השאלה: מה שנשאל עדיין מחכה", [
+    after("רגע", "בסדר, אני מחכה.", "כן"), after("מה השאלה?", "אוקיי, רגע... שאלתי: לשמור?", "כן"),
+    after("רגע", "נשארה לנו בערך דקה. בסדר, אני מחכה.", "מה שאלת?", "שאלתי: לש...", "כן"),
+  ], Array(3).fill([2, true, "לשמור?"]));
+  eq("תשובה אחרת היא תור", after("כמה לידים?", "שלושה.", "כן"), [3, false, "שלושה."]);
+}
 eq("רגע לפני התשובה אינו תשובה נוספת", splitMessages([{ role: "user", content: "נכס" }, { role: "assistant", content: "רגע..." }, { role: "assistant", content: "לשמור?" }, { role: "user", content: "כן" }]).turn, 1);
 eq("רק מה שנשאל לפני רגע מחכה", [2, 3].map((n) => actionsNote([{ tool: "create_client", input: { full_name: "דנה" }, status: "pending", turn: 1, claimed_turn: null, result: null }], n).includes("דנה")), [true, false]);
 eq("שלושה משפטים כשמחכים לאישור", (() => {
@@ -190,8 +201,8 @@ eq("הטוקן לפני הכול", src.indexOf("timingSafeEqual(await") < src.in
     alreadyDone([saved(5000, "attach_images")], "attach_images", upd(5000)),
     alreadyDone([{ ...saved(5000), input: { ...upd(5000), min_price: 3000 } }], "update_client", { client_id: "c", max_price: "5000" }),
     alreadyDone([saved(5000)], "update_client", { ...upd(5000), min_price: 3000 }), alreadyDone([saved(5000)], "update_client", { client_id: "c" }),
-    alreadyDone([saved(5000)], "update_client", { ...upd(5000), client_id: "d" }),
-  ], [true, false, false, false, false, false, false, true, false, false, false]);
+    alreadyDone([saved(5000)], "update_client", { ...upd(5000), client_id: "d" }), within({ full_name: "רון", phone: "2" }, { full_name: "דנה", phone: "1" }),
+  ], [true, false, false, false, false, false, false, true, false, false, false, false]);
   eq("אותה פעולה גם בניסוח אחר של התיאור", [sameInput({ price: 50, description: "שלושה חדרים" }, { description: "מחולק לשלושה", price: 50 }), sameInput({ price: 50 }, { price: 60 })], [true, false]);
 }
 eq("קבצים שהועלו", [filesNote(0, []), filesNote(8, []).includes("8 תמונות"), filesNote(1, []).includes("תמונה אחת"), filesNote(0, [{ id: "u1" }]).includes("u1")], ["", true, true, true]);
@@ -249,7 +260,7 @@ eq("בלי סוכן/ת ברירת מחדל", src.includes("GABRIELA_LIVE_TEST_AG
   const SAID = "כן, אני מאשר, כן, אני מאשר ל-לעדכן את התקציב שלו.";
   eq("חוזר על השדה היחיד שמחכה", [isAssent(SAID, false, upd({ max_price: 5 })), isAssent("כן, את המחיר", false, upd({ price: 5 }, "update_property"))], [true, true]);
   eq("שדה אחר, שני שדות או סכום: המודל שואל", [
-    isAssent(SAID), isAssent(SAID, false, upd({ phone: "05" })), isAssent(SAID, false, upd({ max_price: 5, phone: "05" })), isAssent(SAID, false, upd({ max_price: 5 }, "create_client")),
+    isAssent(SAID), isAssent(SAID, false, upd({ phone: "05" })), isAssent(SAID, false, upd({ max_price: 5, phone: "05" })) || isAssent(SAID, false, upd({ max_price: 5, deal_type: "rent" })), isAssent(SAID, false, upd({ max_price: 5 }, "create_client")),
     isAssent("כן, לעדכן את התקציב לשני מיליון", false, upd({ max_price: 5 })), isAssent("כן, אה, בארבעת אלפים"), isAssent("אה"), isAssent("כן, ב-4,200"), isAssent("אם כן"),
   ], Array(9).fill(false));
   for (const t of ["מה השאלה?", "אה, מה שאלת?", "סליחה, לא שמעתי", "תחזרי על זה בבקשה", "מה?", "רגע, תגידי שוב", "שניה, מה שאלת?", "עוד פעם"]) eq(`שוב: ${t}`, asksAgain(t), true);

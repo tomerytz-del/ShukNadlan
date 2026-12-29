@@ -22,9 +22,9 @@ import { AGENT_TYPED_KINDS, scanInjection, typedGuard } from "../_shared/injecti
 import { timingSafeEqual } from "../_shared/meta-leads.ts";
 import { paidSubscriptionOk } from "../_shared/paid-tier.ts";
 import { formCard, type LiveScreen, type ScreenCard } from "../whatsapp-webhook/live-screen.ts";
-import { rowsToFix, alreadyDone, asksAgain, isAssent, isCancel, LIVE_READS, LIVE_WRITES, type LiveFiles, type LiveWrites, namedInQuestion, plainSaveQuestion, requestAfterYes, sameInput, savedSentence } from "../whatsapp-webhook/live-actions.ts";
-import { actionsNote, asManyAsSaid, filesNote, knownNote, type LiveAction, type LiveContext, type LiveItem, liveItems, openQuestion, pickCards, questionText, resumeNote, said } from "./items.ts";
-import { MAX_SENTENCES, chunk, fillerReply, forVoice, lastMinute, type LiveMessage, recapOf, RESUME_TEXT, SentenceBuffer, SpokenLimit, splitMessages } from "./speech.ts";
+import { rowsToFix, alreadyDone, asksAgain, isAssent, isCancel, LIVE_READS, LIVE_WRITES, type LiveFiles, type LiveWrites, namedInQuestion, plainSaveQuestion, requestAfterYes, sameInput, savedSentence, within } from "../whatsapp-webhook/live-actions.ts";
+import { actionsNote, asManyAsSaid, filesNote, knownNote, type LiveAction, type LiveContext, type LiveItem, liveItems, openQuestion, pickCards, resumeNote, said } from "./items.ts";
+import { ASKED, MAX_SENTENCES, chunk, fillerReply, forVoice, lastMinute, type LiveMessage, questionText, recapOf, RESUME_TEXT, SentenceBuffer, SpokenLimit, splitMessages } from "./speech.ts";
 
 const TOKEN_SHA256 = "9affdd522e4facf678203d7968e010bf452a462aaf657e161a3aa15f9bf2e6c4";
 const TURN_TIMEOUT_MS = 45_000;
@@ -82,7 +82,7 @@ Deno.serve(async (req: Request) => {
   if (!/^[0-9a-f]{64}$/.test(callToken)) return json({ error: "unauthorized" }, 401);
 
   const body = await req.json().catch(() => null);
-  const { history, userText, turn: turnNo, asked, resuming, all } = splitMessages(body?.messages);
+  const { history, userText, turn: turnNo, asked, reply, resuming, all } = splitMessages(body?.messages);
 
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   let hit = calls.get(callToken);
@@ -170,7 +170,7 @@ Deno.serve(async (req: Request) => {
   };
   const writes: LiveWrites = {
     async stage(tool, input, check) {
-      const ran = (await assent()).clean ? (await justRan()).filter((a) => a.tool === tool).map((a) => a.id!) : [];
+      const ran = (await assent()).clean ? (await justRan()).filter((a) => a.tool === tool && within(input, a.input)).map((a) => a.id!) : [];
       if (alreadyDone(await actsP, tool, input) || (ran.length && (await resultsOf(ran)).every((r) => r.result.ok === true))) {
         return { ok: true, already_saved: true, note: "זה כבר נשמר בשיחה הזו, עם אותם פרטים. לא לשאול עליו שוב ולא לחכות לאישור: להמשיך עכשיו למה שביקשו במשפט האחרון." };
       }
@@ -351,15 +351,11 @@ Deno.serve(async (req: Request) => {
     address_note: [LIVE_NOTE, addressNote(genderOf(agent.gender), false)].filter(Boolean).join("\n"),
   };
 
-  const filler = fillerReply(userText, history);
+  const filler = fillerReply(userText, reply ? [{ role: "assistant", content: reply }] : []);
   // ממשיכים שיחה שנותקה בשאלה פתוחה: שואלים אותה שוב מיד, בלי מודל. הוא לקח 5 שניות של שקט (26.12.2026)
   const again = userText === RESUME_TEXT && context ? openQuestion(context) : null;
-  /** "מה השאלה?" על פעולה שמחכה: אותה שאלה שוב, והפעולה ממשיכה לחכות ל"כן" הבא. */
-  const unheard = async () => {
-    const text = asked && asksAgain(userText) ? questionText(all.at(-1)!.content) : "";
-    const pending = text.endsWith("?") ? await waiting() : [];
-    return pending.length ? { text, pending } : null;
-  };
+  /** "מה השאלה?" על פעולה שמחכה: אותה שאלה שוב. היא לא נספרת כתור (splitMessages), ולכן הפעולה ממשיכה לחכות. */
+  const question = asksAgain(userText) ? questionText(reply) : "";
   const restage = async (rows: readonly LiveAction[]) => {
     for (const a of rows) if ((await writes.stage(a.tool, a.input)).waiting_for_yes !== true) { await dropStaged(); return false; }
     return true;
@@ -486,7 +482,6 @@ Deno.serve(async (req: Request) => {
         }
         await Promise.allSettled(work);
       };
-      let repeat: { text: string; pending: LiveAction[] } | null = null;
       try {
         // שתיקה: ElevenLabs מבקשת תור בלי משפט חדש. שגיאה כאן הייתה מנתקת את השיחה
         if (!userText) {
@@ -497,11 +492,11 @@ Deno.serve(async (req: Request) => {
         ) {
           sentences.push("הזמן של השיחה נגמר. אפשר להמשיך איתי בוואטסאפ.");
         } else if (filler) {
-          // "רגע" אחרי "לשמור?": הפעולה ממשיכה לחכות, אחרת ה"כן" שאחריו נדחה
-          if (!filler.includes("?")) await restage(await waiting());
           sentences.push(filler);
-        } else if ((repeat = again || await unheard()) && await restage(repeat.pending)) {
-          say(repeat.text);
+        } else if (again && await restage(again.pending)) {
+          say(again.text);
+        } else if (question.endsWith("?") && (await waiting()).length) {
+          say(`${ASKED} ${question}`);
         } else {
           const final = await runAgentTurn({
             supabase,
@@ -524,7 +519,7 @@ Deno.serve(async (req: Request) => {
             // "כן" על "לשמור?": השמירה מיד. סריקת הזרקה שמצאה משהו עוברת דרך המודל, כמו כל משפט אחר
             confirmNow: findings.length
               ? undefined
-              : assent().then(({ ready, yes }) => yes && plainSaveQuestion(all.at(-1)?.content || "", ready)),
+              : assent().then(({ ready, yes }) => yes && plainSaveQuestion(reply, ready)),
             confirmedLine: () => readyLine,
           });
           if (staged && final === TURN_INCOMPLETE) await dropStaged();
