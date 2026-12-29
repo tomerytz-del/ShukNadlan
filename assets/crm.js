@@ -1289,7 +1289,7 @@ googleLoginBtn.addEventListener('click', async ()=>{
    "Email not confirmed" לא ידע/ה שמחכה לו/ה מייל - ולחץ/ה שוב ושוב על כניסה
    ועל יצירת חשבון עד שנחסם/ה במכסת השליחה. לפי error.code ולא לפי הטקסט,
    שמשתנה בין גרסאות; הטקסט נשאר רק כגיבוי. */
-const CONFIRM_MAIL_HINT = 'המייל נשלח מ-noreply@mail.app.supabase.io - כדאי לבדוק גם בתיקיית הספאם.';
+const CONFIRM_MAIL_HINT = 'המייל נשלח מ-noreply@shuknadlan.co.il - כדאי לבדוק גם בתיקיית הספאם.';
 function authErrorText(error, fallbackPrefix){
   const code = error?.code || '';
   const msg = error?.message || '';
