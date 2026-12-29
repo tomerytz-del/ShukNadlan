@@ -12321,6 +12321,10 @@ async function toolAgendaList(ctx: ToolContext, input: Record<string, unknown>) 
   const screenNote = ctx.screen && lateShown < overdue
     ? ` על המסך ${lateShown} מתוך ${overdue} שבאיחור: כשאומרים כמה באיחור, לומר גם את זה ("47 באיחור, 12 האחרונים על המסך").`
     : "";
+  // 29.12.2026: 33 באיחור ירדו ל-24, והיא השוותה ל-32 הפתוחות ואמרה "המספר לא ירד"
+  const countNote = overdue && range !== "overdue"
+    ? ` ${total + showingOut.length} פתוחים, ומתוכם ${overdue} באיחור: שני מספרים שונים. כמה נשארו באיחור או כמה ירד - רק overdue_total מול מספר האיחורים שנאמר קודם.`
+    : "";
   const failNote = showingsFailed ? " סיורי המיניסייט לא נטענו - אל תאמרי שאין סיור." : "";
   return {
     ok: true,
@@ -12331,7 +12335,7 @@ async function toolAgendaList(ctx: ToolContext, input: Record<string, unknown>) 
     showings: showingOut,
     guidance: (items.length || showingOut.length)
       ? "רשימה קצרה בסגנון וואטסאפ: שעה, מה, עם מי. באיחור - לסמן. בלי item_id. " +
-        "סיור מיניסייט (showings) אינו פריט יומן עד שהוא מאושר - ביטול שלו הוא cancel_showing." + cutNote + screenNote + failNote
+        "סיור מיניסייט (showings) אינו פריט יומן עד שהוא מאושר - ביטול שלו הוא cancel_showing." + cutNote + countNote + screenNote + failNote
       : "אין פריט יומן ואין סיור מיניסייט בטווח. אם הסוכן/ת מתכוון/ת לפגישה מהתראה - אמרי מה כתוב בהתראה שבהקשר, ואל תאמרי שאין פגישה." + failNote,
   };
 }

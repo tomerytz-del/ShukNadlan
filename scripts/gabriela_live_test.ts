@@ -1,10 +1,10 @@
 // השיחה החיה עם גבריאלה: node --experimental-strip-types scripts/gabriela_live_test.ts
 import { readFileSync } from "node:fs";
-import { actionsNote, asManyAsSaid, filesNote, knownNote, liveItems, openQuestion, pickCards, resumeNote, said, spokenFirst } from "../supabase/functions/gabriela-live-llm/items.ts";
+import { actionsNote, asManyAsSaid, filesNote, knownNote, liveItems, openQuestion, pickCards, questionText, resumeNote, said, spokenFirst } from "../supabase/functions/gabriela-live-llm/items.ts";
 import { agendaCut } from "../supabase/functions/whatsapp-webhook/agenda-cut.ts";
 import { agendaCards, allClientsCard, clientCard, formCard, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard, totalsIn } from "../supabase/functions/whatsapp-webhook/live-screen.ts";
 import { agentToolMutates } from "../supabase/functions/whatsapp-webhook/lookup_turn.ts";
-import { plainSaveQuestion, savedSentence, alreadyDone, changedList, CHECKED_BEFORE_YES, confirmedInput, isAssent, isCancel, LIVE_READS, LIVE_WRITES, outboxCards, requestAfterYes, sameInput, savedCards, savesSomething } from "../supabase/functions/whatsapp-webhook/live-actions.ts";
+import { asksAgain, namedInQuestion, plainSaveQuestion, savedSentence, alreadyDone, changedList, CHECKED_BEFORE_YES, confirmedInput, isAssent, isCancel, LIVE_READS, LIVE_WRITES, outboxCards, requestAfterYes, sameInput, savedCards, savesSomething } from "../supabase/functions/whatsapp-webhook/live-actions.ts";
 import { boardStatusFields, presentBoardListings } from "../supabase/functions/whatsapp-webhook/board-listings.ts";
 import { demandCard } from "../supabase/functions/whatsapp-webhook/demand-matches.ts";
 import { chunk, cleanForSpeech, fillerReply, forVoice, lastMinute, recapOf, RESUME_TEXT, SentenceBuffer, SpokenLimit, splitMessages } from "../supabase/functions/gabriela-live-llm/speech.ts";
@@ -75,7 +75,7 @@ for (const t of LIVE_WRITES) {
 for (const t of ["create_property_video", "cancel_agreement", "reissue_agreement", "invite_team_member", "manage_images", "login_email_change_request", "phone_change_request"]) {
   eq(`${t} חסום בקול`, LIVE_WRITES.has(t) || LIVE_READS.includes(t), false);
 }
-for (const t of ["כן", "כן, תשמרי", "אוקיי מעולה", "יאללה", "כן, תקבעי את הפגישה", "או קיי", "אין בעיה, תפרסמי", "כן, תקפיצי", "חיובי.", "כן, כן, כן, אני מאשר.", "כן, תצרפי את התמונות"]) eq(`אישור: ${t}`, isAssent(t), true);
+for (const t of ["כן", "כן, תשמרי", "אוקיי מעולה", "יאללה", "כן, תקבעי את הפגישה", "או קיי", "אין בעיה, תפרסמי", "כן, תקפיצי", "חיובי.", "כן, כן, כן, אני מאשר.", "כן, תצרפי את התמונות", "אה, כן.", "אהה, אוקיי, כן.", "אמ, כן", "כן, אני כבר אישרתי את זה. פשוט תעדכני.", "כן, אני מאשר ל-לעדכן"]) eq(`אישור: ${t}`, isAssent(t), true);
 for (const t of ["לא", "כן, אבל ב-4,200", "כן, רגע", "כן, ותוסיפי גם ממ״ד", "תשני את המחיר", "אה", "מה?", "כן, בחמש ולא בשש", "תבטלי", "כן, תבטלי", "כן, בשלושת אלפים", "כן, בלי לפרסם", "מה לשמור?", "למה לשמור", "מתי תקבעי", "זה", "אני", "כן, אני רוצה גם מחסן", "העליתי 8 תמונות"]) eq(`לא אישור: ${t}`, isAssent(t), false);
 // 27.12.2026: "כן" ואחריו בקשה נפרדת קיבל שוב את אותה שאלה
 const CLIENT = [{ tool: "update_client", input: {} }];
@@ -188,7 +188,10 @@ eq("הטוקן לפני הכול", src.indexOf("timingSafeEqual(await") < src.in
     alreadyDone([{ ...saved(5000), input: { ...upd(5000), description: "א" } }], "update_client", { ...upd(5000), description: "ב" }),
     alreadyDone([saved(5000, "agenda_add")], "agenda_add", upd(5000)),
     alreadyDone([saved(5000, "attach_images")], "attach_images", upd(5000)),
-  ], [true, false, false, false, false, false, false]);
+    alreadyDone([{ ...saved(5000), input: { ...upd(5000), min_price: 3000 } }], "update_client", { client_id: "c", max_price: "5000" }),
+    alreadyDone([saved(5000)], "update_client", { ...upd(5000), min_price: 3000 }), alreadyDone([saved(5000)], "update_client", { client_id: "c" }),
+    alreadyDone([saved(5000)], "update_client", { ...upd(5000), client_id: "d" }),
+  ], [true, false, false, false, false, false, false, true, false, false, false]);
   eq("אותה פעולה גם בניסוח אחר של התיאור", [sameInput({ price: 50, description: "שלושה חדרים" }, { description: "מחולק לשלושה", price: 50 }), sameInput({ price: 50 }, { price: 60 })], [true, false]);
 }
 eq("קבצים שהועלו", [filesNote(0, []), filesNote(8, []).includes("8 תמונות"), filesNote(1, []).includes("תמונה אחת"), filesNote(0, [{ id: "u1" }]).includes("u1")], ["", true, true, true]);
@@ -239,6 +242,20 @@ eq("כל הלקוחות: כרטיס שנפתח ב-CRM", ["כל הלקוחות", 
 eq("הכרטיס פותח את כולם, בלי הסינון של קודם", crmJs.includes("focus === 'all' && !clientId) openAllClients()"), true);
 eq("אין נתונים מהלוחות: נאמר רק כשביקשו אותם", [/ביקשו במפורש.*אין לנו כרגע נתונים.*לא ביקשו/.test(String(boardStatusFields("unavailable").board_note)), /unavailable[^+]*(?:לא מזכירים|אל תזכירי)/.test(agent)], [true, false]);
 eq("בלי סוכן/ת ברירת מחדל", src.includes("GABRIELA_LIVE_TEST_AGENT"), false);
+
+// 29.12.2026: אישור שחוזר על מה שנשאל, ו"מה השאלה?"
+{
+  const upd = (input: Record<string, unknown>, tool = "update_client") => namedInQuestion([{ tool, input: { client_id: "c", ...input } }]);
+  const SAID = "כן, אני מאשר, כן, אני מאשר ל-לעדכן את התקציב שלו.";
+  eq("חוזר על השדה היחיד שמחכה", [isAssent(SAID, false, upd({ max_price: 5 })), isAssent("כן, את המחיר", false, upd({ price: 5 }, "update_property"))], [true, true]);
+  eq("שדה אחר, שני שדות או סכום: המודל שואל", [
+    isAssent(SAID), isAssent(SAID, false, upd({ phone: "05" })), isAssent(SAID, false, upd({ max_price: 5, phone: "05" })), isAssent(SAID, false, upd({ max_price: 5 }, "create_client")),
+    isAssent("כן, לעדכן את התקציב לשני מיליון", false, upd({ max_price: 5 })), isAssent("כן, אה, בארבעת אלפים"), isAssent("אה"), isAssent("כן, ב-4,200"), isAssent("אם כן"),
+  ], Array(9).fill(false));
+  for (const t of ["מה השאלה?", "אה, מה שאלת?", "סליחה, לא שמעתי", "תחזרי על זה בבקשה", "מה?", "רגע, תגידי שוב", "שניה, מה שאלת?", "עוד פעם"]) eq(`שוב: ${t}`, asksAgain(t), true);
+  for (const t of ["כן", "שמעתי", "תגידי לי", "מה המחיר?", "מה השאלה שלו?", "לא", "על מה הוא גר?", "", "אוקיי", "תחזרי אליו מחר"]) eq(`לא שוב: ${t}`, asksAgain(t), false);
+  eq("השאלה בלי מילת הביניים", questionText("אוקיי, רגע... הבנתי, שנייה... נשארה לנו בערך דקה. לשמור את דנה?"), "לשמור את דנה?");
+}
 
 // "כן" בלי מודל: רק על שאלת שמירה אחת, ורק תוצאה שאין בה מה לספר
 const waits = (tool: string, input: Record<string, unknown> = {}) => [{ tool, input }];

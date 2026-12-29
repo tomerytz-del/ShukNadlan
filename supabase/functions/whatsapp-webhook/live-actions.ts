@@ -129,20 +129,47 @@ export const confirmedOutbox = (tool: string): OutboxItem[] | undefined => ASKS_
 
 const words = (s: string) => new Set(s.split(" "));
 const tokens = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ");
-const YES = words("כן חיובי בטח ברור מאשר מאשרת אישרתי מאושר תצרפי לצרף תרשמי לרשום אשרי תאשרי לאשר תשמרי שמרי לשמור תוסיפי תקבעי תעדכני תכניסי להכניס תקלטי לקלוט תייבאי לייבא תפתחי תפרסמי לפרסם תשאלי תכיני תשתפי תקפיצי להקפיץ תעשי תמשיכי קדימה יאללה סבבה בסדר אוקיי אוקי קיי מעולה מצוין נכון בדיוק סגור טוב יופי");
+// "אה", "אהה", "אמ", "אהמ": ב-29.12.2026 "אה, כן." לא נחשב אישור, והעדכון נשאל שלוש פעמים
+const HUM = /^(?:אה+|אהמ+|אה+ם|אמ+|ה+מ+)$/;
+// "ל-לעדכן": תחילת מילה שנאמרה פעמיים. "ב-4,200" נשאר
+const clean = (s: string) => s.replace(/(?<!\p{L})(\p{L})-(?=\1)/gu, "").replace(/\p{L}+/gu, (w) => HUM.test(w) ? "" : w);
+const filled = (o: object) => Object.entries(o).filter(([, v]) => v != null && v !== "");
+const YES = words("כן חיובי בטח ברור מאשר מאשרת אישרתי מאושר תצרפי לצרף תרשמי לרשום אשרי תאשרי לאשר תשמרי שמרי לשמור תוסיפי תקבעי תעדכני לעדכן תכניסי להכניס תקלטי לקלוט תייבאי לייבא תפתחי תפרסמי לפרסם תשאלי תכיני תשתפי תקפיצי להקפיץ תעשי תמשיכי קדימה יאללה סבבה בסדר אוקיי אוקי קיי מעולה מצוין נכון בדיוק סגור טוב יופי");
 const CANCEL = words("תבטלי לבטל תסירי להסיר תמחקי תורידי להוריד");
-const PLAIN = words("או אני אין בעיה את אותו אותה אותם זה זאת לי נו אז עכשיו כבר מיד תודה בבקשה גבריאלה הנכס הדירה הלקוח הלקוחה הליד הפגישה הסיור המשימה המיניסייט ההסכם הבלעדיות התמונות הקובץ הנכסים הלקוחות הלידים כולם המודעה המנטור באתר ביומן");
+const PLAIN = words("או אני אין בעיה את אותו אותה אותם זה זאת לי נו אז עכשיו כבר מיד פשוט תודה בבקשה גבריאלה הנכס הדירה הלקוח הלקוחה הליד הפגישה הסיור המשימה המיניסייט ההסכם הבלעדיות התמונות הקובץ הנכסים הלקוחות הלידים כולם המודעה המנטור באתר ביומן");
 
 /**
  * אישור נקי: כל מילה מהרשימות. "כן, בשלושת אלפים", "כן, בלי לפרסם" ו"מה לשמור?" אינם אישור, ומילה
  * לא מוכרת עולה שאלה נוספת ולא שמירה שגויה. "תבטלי" הוא אישור רק כשהפעולה עצמה היא ביטול.
  */
-export function isAssent(text: string, cancelling = false): boolean {
+export function isAssent(text: string, cancelling = false, named: ReadonlySet<string> = NONE): boolean {
   if (text.includes("?")) return false;
-  const all = tokens(text);
+  const all = tokens(clean(text));
   const yes = (t: string) => YES.has(t) || (cancelling && CANCEL.has(t));
-  return all.some(yes) && all.every((t) => yes(t) || PLAIN.has(t));
+  return all.some(yes) && all.every((t) => yes(t) || PLAIN.has(t) || named.has(t));
 }
+const NONE: ReadonlySet<string> = new Set();
+
+const TARGET = /^(client_id|property_id|deal_type)$/;
+const FIELD_NAMES: [RegExp, string][] = [[/^(min|max)_price$/, "התקציב"], [/^price$/, "המחיר"], [/^phone$/, "הטלפון המספר"]];
+/**
+ * "כן, לעדכן את התקציב שלו": חזרה על מה שנשאל, בלי פרט חדש. רק בעדכון אחד של שדה אחד: כשמחכים תקציב וטלפון,
+ * "כן, את התקציב" הוא אולי רק חצי מהם, והמודל שואל.
+ */
+export function namedInQuestion(pending: readonly { tool: string; input: Record<string, unknown> }[]): ReadonlySet<string> {
+  if (pending.length !== 1 || !/^update_(client|property)$/.test(pending[0].tool)) return NONE;
+  const keys = filled(pending[0].input).map(([k]) => k).filter((k) => !TARGET.test(k));
+  const name = keys.length && FIELD_NAMES.find(([re]) => keys.every((k) => re.test(k)))?.[1];
+  return name ? words(`${name} שלו שלה`) : NONE;
+}
+
+const MORE = "(?:שוב|עוד פעם)";
+const AGAIN = new RegExp("^(?:(?:רגע|שנייה|שניה|סליחה|אוקיי|גבריאלה) )*(?:" + [
+  "מה(?: (?:השאלה|הייתה השאלה|היתה השאלה|שאלת|שאלת אותי|אמרת|את שואלת|לאשר))?", "על מה", "לא (?:שמעתי|הבנתי את השאלה)(?: אותך| את השאלה)?",
+  `תחזרי(?: על (?:זה|השאלה))?(?: ${MORE})?`, `(?:תגידי|תשאלי)(?: לי| אותי)?(?: את (?:זה|השאלה))? ${MORE}`, MORE,
+].join("|") + ")(?: בבקשה| גבריאלה)*$");
+/** "מה השאלה?": לא שמעו אותה. ב-29.12.2026 היא חזרה עליה, אבל הפעולה כבר לא חיכתה וה"כן" שאחריה נדחה. */
+export const asksAgain = (text: string): boolean => AGAIN.test(tokens(clean(text)).join(" "));
 
 // בקשה חדשה אחרי ה"כן": חיפוש, או פריט אחר (מיניסייט, פגישה) שאינו מה שמחכה לאישור
 const LEAD = "^ו?(?:(?:אז|עכשיו|גם|אחר כך|אחרי זה|אחרי כן) )*ו?";
@@ -158,7 +185,7 @@ const CHANGES = /\d{3}|אלף|אלפים|מיליון|מליון|(?:^| )ש(?:ה|
  * משפט כזה קיבל שוב את השאלה שכבר נענתה. בכל ספק null: שאלה נוספת, ולא שמירה של פרט שתוקן.
  */
 export function requestAfterYes(text: string, pending: readonly { tool: string; input: Record<string, unknown> }[]): string | null {
-  const said = text.trim().replace(/\?$/, "");
+  const said = clean(text).trim().replace(/\?$/, "");
   if (said.includes("?")) return null;
   const all = tokens(said);
   const cancelling = pending.some((a) => isCancel(a.tool, a.input));
@@ -208,8 +235,8 @@ export const isCancel = (tool: string, input: Record<string, unknown>) =>
 
 const asText = (v: unknown): string =>
   v && typeof v === "object" && !Array.isArray(v)
-    ? `{${Object.entries(v).filter(([, x]) => x != null && x !== "").sort(([a], [b]) => a < b ? -1 : 1).map(([k, x]) => k + asText(x)).join()}}`
-    : JSON.stringify(v);
+    ? `{${filled(v).sort(([a], [b]) => a < b ? -1 : 1).map(([k, x]) => k + asText(x)).join()}}`
+    : JSON.stringify(typeof v === "string" && /^[1-9]\d*$/.test(v) ? Number(v) : v); // המודל שולח פעם 5000 ופעם "5000"
 /** אותה פעולה, גם כשהמודל ניסח את התיאור החופשי קצת אחרת. */
 export const sameInput = (a: Record<string, unknown>, b: Record<string, unknown>) =>
   asText({ ...a, description: null }) === asText({ ...b, description: null });
@@ -218,12 +245,16 @@ type DoneAction = { tool: string; input: Record<string, unknown>; status: string
 /**
  * כבר נשמר בשיחה הזו, עם אותם פרטים. ב-25.12.2026 "תחפשי לו התאמות" קיבל שוב את שאלת התקציב שנשמר דקה
  * קודם. רק מול הפעם האחרונה של אותו כלי: 5,000, 6,000 ושוב 5,000 הם שלושה שינויים. בלי היומן: פגישה שבוטלה
- * מותר להוסיף שוב, ו"בעוד 5 דקות" הוא כל פעם מועד אחר. וכאן התיאור נחשב: שינוי שלו הוא שינוי.
+ * מותר להוסיף שוב, ו"בעוד 5 דקות" הוא כל פעם מועד אחר. וכאן התיאור נחשב: שינוי שלו הוא שינוי. בעדכון די בחלק
+ * מהפרטים שנשמרו: כך "פשוט תעדכני" אחרי השמירה נשאל שוב (29.12.2026).
  */
 export function alreadyDone(actions: readonly DoneAction[], tool: string, input: Record<string, unknown>): boolean {
   if (!/^(create_property|create_client|update_property|update_client)$/.test(tool)) return false;
   const last = actions.filter((a) => a.tool === tool && a.status === "done" && a.result?.ok === true).at(-1);
-  return !!last && asText(last.input) === asText(input);
+  if (!last) return false;
+  if (!tool.startsWith("update_")) return asText(last.input) === asText(input);
+  const given = filled(input);
+  return given.length > 1 && given.every(([k, v]) => asText(v) === asText(last.input[k]));
 }
 
 // מה שמותר להתעלם ממנו: מזהים, מה שכבר על המסך, והנחיות שהמשפט המוכן ממלא. **כל שדה אחר מחזיר למודל**
