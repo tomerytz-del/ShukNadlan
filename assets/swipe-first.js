@@ -52,12 +52,11 @@
   function setImg(im, u) { var h = C.hero(u); im.sizes = '100vw'; im.srcset = h.srcset; im.src = h.src; }
   C.preload(ph[0]);
 
-  var at = 0, asked = null, box = null, img = null, size = {}, ahead = {};
+  var at = 0, want = 0, asked = null, box = null, img = null, size = {}, ahead = {};
 
-  /* התמונה הבאה, אחרי שהנוכחית הגיעה ובעדיפות נמוכה - לא מתחרה בה (הסקיל swipe-photos) */
-  function warmNext(low) {
-    var n = at + 1;
-    if (n >= ph.length || ahead[n]) return ahead[n];
+  /* התמונה הבאה מתחילה אחרי שהנוכחית הגיעה ובעדיפות נמוכה - לא מתחרה בה (הסקיל swipe-photos) */
+  function warm(n, low) {
+    if (!n || n >= ph.length || ahead[n]) return ahead[n];
     var im = ahead[n] = new Image();
     im.decoding = 'async';
     im.fetchPriority = low ? 'low' : 'high';
@@ -74,26 +73,41 @@
     size[ph[at]] = [img.naturalWidth, img.naturalHeight];
     fit(size[ph[at]]);
     img.classList.remove('sw-wait');
-    warmNext(true);
+    warm(at + 1, true);
   }
+  /* המונה והפסים זזים מיד עם ההקשה, והתמונה כשהיא מגיעה. ‏want יכול לעבור את מה שיש כאן (‏ph): את
+     ההמשך משלים swipe.js, שמקבל כמה הקשות עוד לא הוצגו */
   function go(step) {
-    var n = at + step;
-    if (n < 0 || n >= ph.length) return;
-    var next = step > 0 ? warmNext(false) : null;
-    var swap = function () {
-      if (!box || at + step !== n) return;
-      at = n;
-      setImg(img, ph[n]);
-      if (size[ph[n]]) fit(size[ph[n]]);
-      if (img.complete) shown();
-      box.querySelectorAll('.sw-bars span').forEach(function (b, k) { b.className = k === at ? 'on' : ''; });
-      box.querySelector('.sw-count').textContent = (at + 1) + '/' + card.n;
-    };
-    if (next && !next.complete) next.addEventListener('load', swap, { once: true }); else swap();
+    want = Math.max(0, Math.min(card.n - 1, want + step));
+    box.querySelectorAll('.sw-bars span').forEach(function (b, k) { b.className = k === want ? 'on' : ''; });
+    box.querySelector('.sw-count').textContent = (want + 1) + '/' + card.n;
+    settle();
+  }
+  function settle() {
+    if (!box) return;
+    var n = Math.min(want, ph.length - 1), im = warm(n, false);
+    if (n === at) return;
+    if (im && !im.complete) { im.addEventListener('load', settle, { once: true }); return; }
+    at = n;
+    setImg(img, ph[n]);
+    if (size[ph[n]]) fit(size[ph[n]]);
+    if (img.complete) shown();
   }
 
   /* לחיצה לפני ש-swipe.js מוכן: נשמרת האחרונה ומבוצעת ב-take(). בלי זה הכפתור נראה חי ולא עושה כלום */
   var DETAILS = '#swTopCard [data-up]';
+  /* טבעת על מה שנלחץ, עד שהלחיצה מבוצעת (‏.is-asked ב-swipe.css). רק על האחרון, כי רק הוא יבוצע */
+  function ask(sel) {
+    asked = sel;
+    unmark();
+    (sel === DETAILS ? box : document).querySelectorAll(sel === DETAILS ? '[data-up]' : sel).forEach(function (b) {
+      b.classList.add('is-asked');
+      b.setAttribute('aria-busy', 'true');
+    });
+  }
+  function unmark() {
+    document.querySelectorAll('.is-asked').forEach(function (b) { b.classList.remove('is-asked'); b.removeAttribute('aria-busy'); });
+  }
   function onClick(e) {
     var b = e.target.closest('#swLike,#swSkip,#swRail button');
     if (b && b.id === 'swRailShare') {
@@ -101,8 +115,8 @@
       if (navigator.share) navigator.share({ title: card.title, url: 'https://shuknadlan.co.il/property?id=' + encodeURIComponent(card.id) }).then(function () {
         window.shukTrack && shukTrack('share', { method: 'web_share', item_id: card.id, source: 'swipe_rail' });
       }, function () {});
-    } else if (b) asked = '#' + b.id;
-    else if (box.contains(e.target) && e.target.closest('[data-up]')) asked = DETAILS;
+    } else if (b) ask('#' + b.id);
+    else if (box.contains(e.target) && e.target.closest('[data-up]')) ask(DETAILS);
     else return;
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -113,8 +127,8 @@
     if (!down) return;
     var dx = e.clientX - down[0], dy = e.clientY - down[1], tap = down[2];
     down = null;
-    if (Math.abs(dx) > 100) asked = dx > 0 ? '#swLike' : '#swSkip';
-    else if (dy < -90) asked = DETAILS;
+    if (Math.abs(dx) > 100) ask(dx > 0 ? '#swLike' : '#swSkip');
+    else if (dy < -90) ask(DETAILS);
     else if (tap && Math.abs(dx) < 7 && Math.abs(dy) < 7) {
       var r = box.getBoundingClientRect();
       go(e.clientX - r.left < r.width / 2 ? 1 : -1);   // ‏RTL: צד שמאל = הבאה
@@ -160,8 +174,9 @@
       if (!box) return null;
       document.removeEventListener('click', onClick, true);
       img.removeEventListener('load', shown);
+      unmark();
       var urls = ph.filter(function (u, k) { return !k || ahead[k]; });
-      var out = { id: card.id, at: at, img: img, urls: urls, size: size, asked: asked };
+      var out = { id: card.id, at: at, step: want - at, img: img, urls: urls, size: size, asked: asked };
       box = img = null; ahead = {};   // לא מחזיקים את התמונות לאורך כל הביקור
       return out;
     }

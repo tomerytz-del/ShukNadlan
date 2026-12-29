@@ -110,6 +110,7 @@ const base = 'http://127.0.0.1:' + server.address().port;
 const leads = [];
 const browser = await chromium.launch({ args: ['--no-proxy-server'] });
 /* ‏hold: רשימת הנכסים לא מגיעה עד window.__release() */
+let held = '', gate = null;   // תמונה שנשארת בדרך עד שמשחררים
 let broken = false;   // התמונה הראשונה המוקטנת נכשלת, הקובץ המקורי תקין
 async function open(hold, newcomer) {
   const context = await browser.newContext({
@@ -152,6 +153,7 @@ async function open(hold, newcomer) {
       await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
       return;
     }
+    if (held && url.includes(held)) await gate;
     if (broken && /render\/image.*-1\.jpg/.test(url)) { await route.fulfill({ status: 500, body: '' }); return; }
     if (/\/storage\/v1\/(render\/image|object)\/public\//.test(url)) {
       await route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
@@ -182,7 +184,10 @@ try {
     const b = await page.locator('.sw-top-card .sw-card').boundingBox();
     await page.touchscreen.tap(b.x + b.width * 0.2, b.y + 300);
     await showsIn(page, '.sw-top-card', 2);
-    if (early === 'like') await page.locator('#swLike').click();
+    if (early === 'like') {
+      await page.locator('#swLike').click();
+      assert.equal(await page.locator('.is-asked').getAttribute('id'), 'swLike', 'רואים שהלחיצה נקלטה');
+    }
     if (early === 'details') await page.locator('.sw-top-card .sw-cmain').click();
     if (early === 'drag') {
       await page.mouse.move(b.x + 250, b.y + 300);
@@ -192,6 +197,7 @@ try {
     }
     await page.evaluate(() => { window.__img = document.querySelector('.sw-top-card img.sw-cimg'); window.__release(); });
     await page.waitForSelector('#swTopCard .sw-card');
+    assert.equal(await page.locator('.is-asked').count(), 0);
     const top = () => page.locator('#swTopCard .sw-ctitle').evaluate((el) => el.textContent.trim());
     if (early === 'photo') {
       assert.equal(await page.evaluate(() => window.__img === document.querySelector('#swTopCard img.sw-cimg')), true, 'אותו צומת תמונה');
@@ -206,6 +212,27 @@ try {
     }
     if (early === 'photo') assert.equal(await top(), 'דירת 4 חדרים');
     assert.deepEqual(errors, []);
+    await page.context().close();
+  }
+  /* שתי הקשות, והרשימה מגיעה כשהתמונות עוד בדרך: הן לא הולכות לאיבוד */
+  {
+    let free;
+    gate = new Promise((ok) => { free = ok; });
+    held = APT + '-';
+    const { page, errors } = await open(true);
+    await page.goto(base + '/swipe', { waitUntil: 'domcontentloaded' });
+    const b = await page.locator('.sw-top-card .sw-card').boundingBox();
+    for (const n of ['2/3', '3/3']) {
+      await page.touchscreen.tap(b.x + b.width * 0.2, b.y + 300);
+      await page.waitForFunction((x) => document.querySelector('.sw-top-card .sw-count').textContent === x, n, { timeout: 2000 });
+    }
+    await page.evaluate(() => window.__release());
+    await page.waitForSelector('#swTopCard .sw-card');
+    free();
+    await showsIn(page, '#swTopCard', 3);
+    assert.equal(await page.locator('#swTopCard .sw-count').textContent(), '3/3');
+    assert.deepEqual(errors, []);
+    held = '';
     await page.context().close();
   }
   /* ביקור ראשון, ולחיצה על קשר לפני הרשימה: הגיליון נפתח, וההדרכה לא חוסמת אותו */

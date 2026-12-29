@@ -118,6 +118,10 @@ html body.sw-body.sw-locked{overflow:hidden}
 .sw-act svg{width:26px;height:26px}
 .sw-act{transition:transform .14s var(--ease-out)}
 .sw-act:active{transform:scale(.9)}
+/* לחיצה לפני שהרשימה הגיעה (‏swipe-first.js): טבעת עד שהיא מבוצעת */
+.sw-act.is-asked,.sw-gold.is-asked,.sw-up.is-asked,.sw-rbtn.is-asked .sw-ric{outline:3px solid var(--sw-gold);outline-offset:0;animation:swAsked .9s ease-in-out infinite alternate}
+@keyframes swAsked{to{outline-offset:3px;outline-color:rgba(201,162,39,.55)}}
+@media (prefers-reduced-motion:reduce){.sw-act.is-asked,.sw-gold.is-asked,.sw-up.is-asked,.sw-rbtn.is-asked .sw-ric{animation:none}}
 .sw-act-skip{color:#b3261e;width:64px;height:64px}
 .sw-act-like{color:var(--fav-green);width:64px;height:64px}
 .sw-act-like[aria-pressed="true"]{background:var(--fav-green-bg)}
