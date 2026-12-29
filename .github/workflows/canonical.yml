@@ -51,6 +51,10 @@ on:
       - "scripts/projects_page_test.ts"
       - "scripts/index_jsonld_test.ts"
       - "scripts/home_listings_test.ts"
+      - "scripts/swipe_first_test.ts"
+      - "assets/swipe.js"
+      - "assets/swipe-card.js"
+      - "swipe.html"
       - "scripts/go_link_test.ts"
       - "projects.html"
       - ".github/workflows/canonical.yml"
@@ -90,6 +94,10 @@ on:
       - "scripts/projects_page_test.ts"
       - "scripts/index_jsonld_test.ts"
       - "scripts/home_listings_test.ts"
+      - "scripts/swipe_first_test.ts"
+      - "assets/swipe.js"
+      - "assets/swipe-card.js"
+      - "swipe.html"
       - "scripts/go_link_test.ts"
       - "projects.html"
       - ".github/workflows/canonical.yml"
@@ -185,6 +193,11 @@ jobs:
       # משאיר את הדף כמו שהוא, בלי noindex.
       - name: קישורים בדף הבית
         run: node --experimental-strip-types scripts/home_listings_test.ts
+
+      # ‏/swipe: המועמדים לכרטיס הראשון, no-store בכל יציאה בלי מילוי, והטקסט
+      # שמגיע מ-assets/swipe-card.js.
+      - name: הכרטיס הראשון ב-swipe
+        run: node --experimental-strip-types scripts/swipe_first_test.ts
 
       # ‏/go/<code>: הפניה לאותו אתר, רישום שלא חוסם את ההפניה, בלי IP.
       - name: קישור קליק /go
