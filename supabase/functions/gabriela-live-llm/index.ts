@@ -22,9 +22,9 @@ import { AGENT_TYPED_KINDS, scanInjection, typedGuard } from "../_shared/injecti
 import { timingSafeEqual } from "../_shared/meta-leads.ts";
 import { paidSubscriptionOk } from "../_shared/paid-tier.ts";
 import { formCard, type LiveScreen, type ScreenCard } from "../whatsapp-webhook/live-screen.ts";
-import { rowsToFix, alreadyDone, isAssent, isCancel, LIVE_READS, LIVE_WRITES, type LiveFiles, type LiveWrites, plainSaveQuestion, requestAfterYes, sameInput, savedSentence } from "../whatsapp-webhook/live-actions.ts";
+import { rowsToFix, alreadyDone, isAssent, isCancel, LIVE_READS, LIVE_WRITES, type LiveFiles, type LiveWrites, namedInQuestion, plainSaveQuestion, requestAfterYes, sameInput, savedSentence, within } from "../whatsapp-webhook/live-actions.ts";
 import { actionsNote, asManyAsSaid, filesNote, knownNote, type LiveAction, type LiveContext, type LiveItem, liveItems, openQuestion, pickCards, resumeNote, said } from "./items.ts";
-import { MAX_SENTENCES, chunk, fillerReply, forVoice, lastMinute, type LiveMessage, recapOf, RESUME_TEXT, SentenceBuffer, SpokenLimit, splitMessages } from "./speech.ts";
+import { ASKED, MAX_SENTENCES, chunk, fillerReply, forVoice, lastMinute, type LiveMessage, questionText, recapOf, RESUME_TEXT, SentenceBuffer, SpokenLimit, splitMessages, STILL_HERE } from "./speech.ts";
 
 const TOKEN_SHA256 = "9affdd522e4facf678203d7968e010bf452a462aaf657e161a3aa15f9bf2e6c4";
 const TURN_TIMEOUT_MS = 45_000;
@@ -82,7 +82,7 @@ Deno.serve(async (req: Request) => {
   if (!/^[0-9a-f]{64}$/.test(callToken)) return json({ error: "unauthorized" }, 401);
 
   const body = await req.json().catch(() => null);
-  const { history, userText, turn: turnNo, asked, resuming, all } = splitMessages(body?.messages);
+  const { history, userText, turn: turnNo, asked, reply, again: repeat, resuming, all } = splitMessages(body?.messages);
 
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   let hit = calls.get(callToken);
@@ -156,18 +156,22 @@ Deno.serve(async (req: Request) => {
   const facts = new Set<string>();
   const at = new Date(arrivedAt).toISOString();
   const waiting = async () => (await actsP).filter((a) => a.status === "pending" && a.turn === turnNo - 1);
+  // "כן, אישרתי." רץ, ואז הגיע "פשוט תעדכני": אותו "כן". התוצאה כבר יש, ואין מה לשאול שוב (29.12.2026)
+  const justRan = async () => (await actsP).filter((a) => a.claimed_turn === turnNo && a.status !== "pending");
   let claimed = false, askPublish = false, allSaved = false;
   let readyLine: string | null = null;
   /** מה מחכה לאישור, והאם המשפט הזה מאשר אותו. */
   const assent = async () => {
-    const ready = await waiting();
-    const clean = isAssent(userText, ready.some((a) => isCancel(a.tool, a.input)));
+    const pending = await waiting();
+    const ready = pending.length ? pending : await justRan();
+    const clean = isAssent(userText, ready.some((a) => isCancel(a.tool, a.input)), namedInQuestion(ready));
     const more = clean ? null : requestAfterYes(userText, ready);
-    return { ready, more, yes: (asked || (ready.length > 0 && ready.every((a) => a.heard))) && (clean || !!more) };
+    return { ready, more, clean, yes: (asked || (ready.length > 0 && ready.every((a) => a.heard))) && (clean || !!more) };
   };
   const writes: LiveWrites = {
     async stage(tool, input, check) {
-      if (alreadyDone(await actsP, tool, input)) {
+      const ran = (await assent()).clean ? (await justRan()).filter((a) => a.tool === tool && within(input, a.input)).map((a) => a.id!) : [];
+      if (alreadyDone(await actsP, tool, input) || (ran.length && (await resultsOf(ran)).every((r) => r.result.ok === true))) {
         return { ok: true, already_saved: true, note: "זה כבר נשמר בשיחה הזו, עם אותם פרטים. לא לשאול עליו שוב ולא לחכות לאישור: להמשיך עכשיו למה שביקשו במשפט האחרון." };
       }
       const [before] = await Promise.all([waiting(), touched]);
@@ -223,7 +227,9 @@ Deno.serve(async (req: Request) => {
             results: await resultsOf(data.map((r) => r.id)),
           };
         }
-        if (!ready.length && !staged) return { ok: false, error: "אין פעולה שמחכה לאישור, ואין מה לאשר. לענות על מה שביקשו עכשיו." };
+        // הוכן רק עכשיו, אחרי ה"כן": לא להאשים את מי שאמר/ה אותו
+        if (staged && !ready.length) return { ok: false, error: "הפעולה הוכנה רק עכשיו, והסוכן/ת עוד לא שמע/ה את השאלה עליה. לסכם ולשאול, בלי לומר שהאישור לא היה ברור." };
+        if (!ready.length) return { ok: false, error: "אין פעולה שמחכה לאישור, ואין מה לאשר. לענות על מה שביקשו עכשיו." };
         return {
           ok: false,
           error: "זה לא אישור ברור, או שהשאלה לא נשמעה עד הסוף. לא בוצע כלום. יש שינוי - שוב הכלי עם כל הפרטים. אין - לסכם ולשאול שוב.",
@@ -345,9 +351,11 @@ Deno.serve(async (req: Request) => {
     address_note: [LIVE_NOTE, addressNote(genderOf(agent.gender), false)].filter(Boolean).join("\n"),
   };
 
-  const filler = fillerReply(userText, history);
+  const filler = fillerReply(userText, reply ? [{ role: "assistant", content: reply }] : []);
   // ממשיכים שיחה שנותקה בשאלה פתוחה: שואלים אותה שוב מיד, בלי מודל. הוא לקח 5 שניות של שקט (26.12.2026)
   const again = userText === RESUME_TEXT && context ? openQuestion(context) : null;
+  /** "מה השאלה?" על פעולה שמחכה: אותה שאלה שוב. היא לא נספרת כתור (splitMessages), ולכן הפעולה ממשיכה לחכות. */
+  const question = repeat ? questionText(reply) : "";
   const restage = async (rows: readonly LiveAction[]) => {
     for (const a of rows) if ((await writes.stage(a.tool, a.input)).waiting_for_yes !== true) { await dropStaged(); return false; }
     return true;
@@ -425,7 +433,7 @@ Deno.serve(async (req: Request) => {
       };
       send(chunk(id, MODEL_LABEL, { role: "assistant", content: "" }));
       // לא סוגרים את התשובה מוקדם: אחרי "מצאתי. עכשיו בודקת." עוד יכול לבוא כלי, והתוצאה שלו הייתה אובדת
-      const sentences = new SentenceBuffer((text) => { if (limit.take(text, timing.toolCalls)) say(text); });
+      const sentences = new SentenceBuffer((text) => { if (limit.take(text, timing.toolCalls)) say(text.replace(ASKED, "").trimStart()); }); // הסימן שמור לקוד
       let outcome = "ok";
       // אחרי [DONE]: ElevenLabs מתחילה לדבר רק כשהתשובה הסתיימה, וכתיבה לפניו היא השהיה
       const afterTurn = async () => {
@@ -477,7 +485,7 @@ Deno.serve(async (req: Request) => {
       try {
         // שתיקה: ElevenLabs מבקשת תור בלי משפט חדש. שגיאה כאן הייתה מנתקת את השיחה
         if (!userText) {
-          sentences.push("אני כאן, אפשר להמשיך.");
+          sentences.push(STILL_HERE);
         } else if (
           arrivedAt > until + END_SLACK_MS &&
           !(arrivedAt < until + END_YES_MS && asked && isAssent(userText, true) && (await waiting()).length)
@@ -487,6 +495,8 @@ Deno.serve(async (req: Request) => {
           sentences.push(filler);
         } else if (again && await restage(again.pending)) {
           say(again.text);
+        } else if (question.endsWith("?") && (await waiting()).length) {
+          say(`${ASKED} ${question}`);
         } else {
           const final = await runAgentTurn({
             supabase,
@@ -509,14 +519,15 @@ Deno.serve(async (req: Request) => {
             // "כן" על "לשמור?": השמירה מיד. סריקת הזרקה שמצאה משהו עוברת דרך המודל, כמו כל משפט אחר
             confirmNow: findings.length
               ? undefined
-              : assent().then(({ ready, yes }) => yes && plainSaveQuestion(all.at(-1)?.content || "", ready)),
+              : assent().then(({ ready, yes }) => yes && plainSaveQuestion(questionText(reply), ready)),
             confirmedLine: () => readyLine,
           });
           if (staged && final === TURN_INCOMPLETE) await dropStaged();
+          sentences.flush();
+          // בלי שאלה "כן" לא יתקבל (asked), והשמירה הייתה נתקעת
+          if (staged && !answer.includes("?")) say("לאשר?");
         }
         sentences.flush();
-        // בלי שאלה "כן" לא יתקבל (asked), והשמירה הייתה נתקעת
-        if (staged && !answer.includes("?")) say("לאשר?");
       } catch (err) {
         if (staged) await dropStaged();
         outcome = hungUp ? "interrupted" : abort.signal.aborted ? "timeout" : "error";

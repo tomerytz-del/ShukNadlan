@@ -58,6 +58,14 @@ def host_filter() -> list[dict]:
     }]
 
 
+def same_filter(a: list[dict] | None, b: list[dict] | None) -> bool:
+    """השוואה בלי סדר הפרמטרים: GTM מחזיר אותם בייצוא בסדר משלו."""
+    def norm(filters):
+        return [(f.get("type"), sorted(json.dumps(p, sort_keys=True) for p in f.get("parameter") or []))
+                for f in filters or []]
+    return norm(a) == norm(b)
+
+
 def block_trigger(trigger_id: str, name: str, kind: str,
                   account_id: str, container_id: str) -> dict:
     item = {
@@ -218,7 +226,7 @@ def build(export: dict) -> dict:
             existing = block_trigger(_alloc(used), name, kind, account, container)
             triggers.append(existing)
             by_trigger[name] = existing
-        elif existing.get("type") != kind or existing.get("filter") != host_filter():
+        elif existing.get("type") != kind or not same_filter(existing.get("filter"), host_filter()):
             raise SystemExit("טריגר קיים בשם %s אבל התנאי שלו שונה" % name)
         block_ids.append(str(existing["triggerId"]))
 
@@ -240,7 +248,7 @@ def build(export: dict) -> dict:
 
     cv["name"] = "ייבוא: תגיות רק על shuknadlan.co.il, ו-engaged_10s"
     cv["description"] = (
-        "מבוסס על הייצוא שבקובץ הקלט (בבריפו: גרסה 23, 2026-11-21). "
+        "מבוסס על הייצוא שבקובץ הקלט. "
         "מוסיף שלושה טריגרים חוסמים כשהמארח אינו shuknadlan.co.il או "
         "www.shuknadlan.co.il, על כל תגית, ואת GA4 engaged_10s. "
         "ייבוא: Workspace חדש, Merge, Overwrite בהתנגשות. "

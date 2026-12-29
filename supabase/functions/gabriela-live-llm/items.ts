@@ -1,7 +1,7 @@
 // הכרטיסים שעולים למסך בשיחה החיה: ניקוי, מי נאמר/ה בשם, ומה לפתוח.
 import type { ScreenCard } from "../whatsapp-webhook/live-screen.ts";
 import { fuzzyMatches, words } from "../whatsapp-webhook/fuzzy-text.ts";
-import { LAST_MINUTE, type LiveMessage } from "./speech.ts";
+import { type LiveMessage, questionText, RESUMING } from "./speech.ts";
 
 export type LiveItem = { title: string; label: string; url: string };
 
@@ -85,7 +85,7 @@ export function knownNote(items: readonly LiveItem[]): string {
     : "";
 }
 
-export type LiveAction = { tool: string; input: Record<string, unknown>; status: string; turn: number; claimed_turn: number | null; result: { ok?: boolean } | null; heard?: boolean };
+export type LiveAction = { id?: number; tool: string; input: Record<string, unknown>; status: string; turn: number; claimed_turn: number | null; result: { ok?: boolean } | null; heard?: boolean };
 /** מה שעובר לשיחה שממשיכה שיחה שנותקה (gabriela_live_end). */
 export type LiveContext = { messages?: LiveMessage[]; actions?: LiveAction[] };
 
@@ -117,10 +117,8 @@ export function openQuestion(c: LiveContext): { text: string; pending: LiveActio
   if ((pending.length > 0) !== !!last.staged || acts.some((a) => a.status === "running")) return null;
   // "בעוד 20 דקות" נספר מהביצוע, ושעה שכבר עברה נכשלת: המודל מנסח את המועד מחדש
   if (pending.some((a) => a.tool.startsWith("agenda_"))) return null;
-  const text = [RESUMING, ...LAST_MINUTE].reduce((t, s) => t.replace(s, ""), last.content).replace(/\s+/g, " ").trim();
-  return { text: `${RESUMING} ${text}`, pending };
+  return { text: `${RESUMING} ${questionText(last.content)}`, pending };
 }
-const RESUMING = "ממשיכים.";
 
 /** מה הועלה ב-+ ועוד לא נרשם על נכס. ההסכם לפי מזהה בלבד: יש בו פרטים של הבעלים. */
 export function filesNote(images: number, agreements: readonly { id: string }[], imports: readonly { note: string }[] = []): string {

@@ -237,26 +237,20 @@ WRAPPED = {
     "assets/crm.js": r"event:\s*'(onboarding_step)'",
 }
 
-# אירועים שהקוד דוחף והתגית שלהם עדיין לא בייצוא שבריפו.
-# sign_up: הטריגר, תגית ה-GA4, ‏CompleteRegistration של Meta ותגית ההמרה של Ads יושבים
-# ב-docs/gtm-ads-meta-import.json וממתינים לייבוא ולפרסום (גם המשתנה DLV - event_id,
-# שהוא פרמטר ולא אירוע ולכן אינו ברשימה הזו).
-# engaged_10s: הטריגר והתגית ב-docs/gtm-production-host-import.json, עם החסימה
-# למארח האתר החי. אותו כלל: אחרי פרסום וייצוא מחדש מוחקים את השם מכאן.
+# אירועים שהקוד דוחף והתגית שלהם עדיין לא בייצוא שבריפו (קובץ ייבוא שממתין לפרסום).
 # ברגע שהטריגר נכנס לייצוא, מוחקים את השם מכאן כדי שהבדיקה תחזור לשמור עליו.
-# onboarding_step: הטריגר והתגית ב-docs/gtm-onboarding-funnel-import.json (21.12.2026).
-PENDING_GTM_EVENTS = {"sign_up", "engaged_10s", "onboarding_step"}
+# ריק מאז גרסה 25 (29.12.2026), שבה נכנסו sign_up, engaged_10s ו-onboarding_step.
+PENDING_GTM_EVENTS: set[str] = set()
 
 # ההפך: אירועים שהקוד הפסיק לדחוף, והטריגר והתגית שלהם עדיין בייצוא עד שימחקו
 # ב-GTM (פרסום וייצוא מחדש - container.json לא נערך ביד). אחרי הייצוא מוחקים
-# את השם מכאן. profile_nudge_*: גיליון ההשלמה במובייל הוסר (21.12.2026,
-# docs/onboarding-redesign.md - שכבת הכוונה אחת).
-RETIRED_GTM_EVENTS = {"profile_nudge_shown", "profile_nudge_completed_click",
-                      "profile_nudge_later", "profile_nudge_dismissed"}
+# את השם מכאן.
+RETIRED_GTM_EVENTS: set[str] = set()
 
 # ‏סימון מקום בקובץ ייבוא, למשל <<GOOGLE_ADS_CONVERSION_ID>>. תגית מושהית רשאית לשאת
 # אותו; תגית פעילה שנושאת אותו שולחת המרה למזהה שאינו קיים, בלי שגיאה בשום מקום.
-PLACEHOLDER = "<<"
+# ‏REPLACE_ME: הסימון שבמכולה מאז גרסה 25, כי GTM דוחה קובץ עם << ("File format is invalid").
+PLACEHOLDERS = ("<<", "REPLACE_ME")
 
 
 def placeholder_problems(tags: list[dict]) -> list[str]:
@@ -264,9 +258,9 @@ def placeholder_problems(tags: list[dict]) -> list[str]:
     for tag in tags:
         if tag.get("paused") in (True, "true"):
             continue
-        if PLACEHOLDER in json.dumps(tag, ensure_ascii=False):
+        if any(mark in json.dumps(tag, ensure_ascii=False) for mark in PLACEHOLDERS):
             out.append(
-                "בתגית הפעילה \"%s\" נשאר סימון מקום (`<<...>>`) שלא מולא.\n"
+                "בתגית הפעילה \"%s\" נשאר סימון מקום (`<<...>>` או `REPLACE_ME`) שלא מולא.\n"
                 "        ממלאים את הערך האמיתי ב-GTM, או משאירים את התגית מושהית."
                 % tag.get("name", "?")
             )
