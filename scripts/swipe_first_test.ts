@@ -51,6 +51,11 @@ const normal = (url: string) => url.includes("is_promoted=is.true") ? [] : url.i
   check("יש מקודמים: רק הם, והחדשים", cardsOf(await res.text()).map((c: { id: string }) => c.id).join() === "p1,n1");
 }
 {
+  const res = await run("/swipe", (u) => u.includes("is_promoted=is.true") ? [row("p1", { video_url: "https://x/v.mp4" })] : normal(u));
+  const ids = [...(await res.text()).matchAll(/"id":"(\w+)"/g)].map((m) => m[1]).join();
+  check("מקודם עם סרטון: אף נכס רגיל לא תופס את מקומו", ids === "n1", ids);
+}
+{
   const res = await run("/swipe", (u) => u.includes("is_promoted=is.true") ? [] : [row("x", { title: "</script><b>" })]);
   check("בלי סגירת script", !(await res.text()).includes("</script><b>"));
 }

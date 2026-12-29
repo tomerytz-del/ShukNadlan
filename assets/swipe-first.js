@@ -96,7 +96,12 @@
   var DETAILS = '#swTopCard [data-up]';
   function onClick(e) {
     var b = e.target.closest('#swLike,#swSkip,#swRail button');
-    if (b) asked = '#' + b.id;
+    if (b && b.id === 'swRailShare') {
+      /* שיתוף מותר רק בתוך הלחיצה עצמה, ולכן כאן ולא אחר כך */
+      if (navigator.share) navigator.share({ title: card.title, url: 'https://shuknadlan.co.il/property?id=' + encodeURIComponent(card.id) }).then(function () {
+        window.shukTrack && shukTrack('share', { method: 'web_share', item_id: card.id, source: 'swipe_rail' });
+      }, function () {});
+    } else if (b) asked = '#' + b.id;
     else if (box.contains(e.target) && e.target.closest('[data-up]')) asked = DETAILS;
     else return;
     e.stopImmediatePropagation();

@@ -36,7 +36,7 @@ export const FILTER_PARAMS = [...shared.PARAMS, "region", "beta", "debug", "seqd
 const VARY = "query=" + FILTER_PARAMS.join("|");
 
 const COLS = "id,price,price_unit,title,rooms,size_sqm,floor,city,street,address,house_number,property_type," +
-  "deal_type,category,price_includes_vat,created_at,images,sales_area,neighborhoods(name,is_planned)";
+  "deal_type,category,price_includes_vat,created_at,images,sales_area,video_url,open_house,neighborhoods(name,is_planned)";
 
 export type Row = {
   id?: string;
@@ -56,6 +56,8 @@ export type Row = {
   price_includes_vat?: boolean | null;
   created_at?: string | null;
   images?: unknown;
+  video_url?: string | null;
+  open_house?: boolean | null;
   sales_area?: string | null;
   neighborhoods?: { name?: string | null; is_planned?: boolean | null } | null;
 };
@@ -82,10 +84,9 @@ export function toCard(p: Row, fresh: boolean): Card | null {
 
 /* ---------- השאילתות ---------- */
 async function query(extra: string, signal: AbortSignal): Promise<Row[] | undefined> {
-  /* בלי סרטון (הרילס הוא שקופית משלו) ובלי היריד (תגית שתלויה בשעה) */
   const res = await fetch(
-    `${SUPABASE_URL}/rest/v1/properties?select=${COLS}&status=eq.active&images=neq.%7B%7D&video_url=is.null` +
-      `&open_house=not.is.true&${cityFilter()}&${extra}`,
+    `${SUPABASE_URL}/rest/v1/properties?select=${COLS}&status=eq.active&images=neq.%7B%7D` +
+      `&${cityFilter()}&${extra}`,
     { headers: { apikey: SUPABASE_ANON_KEY, Accept: "application/json" }, signal, cache: "manual" },
   );
   if (!res.ok) return undefined;
@@ -99,13 +100,16 @@ function pivot(): string {
   return Math.floor(Math.random() * 0xe0).toString(16).padStart(2, "0") + "000000-0000-0000-0000-000000000000";
 }
 
+/* בלי סרטון (הרילס הוא שקופית משלו) ובלי היריד (תגית שתלויה בשעה) */
+const PLAIN = "&video_url=is.null&open_house=not.is.true";
+
 async function candidates(signal: AbortSignal): Promise<Card[] | undefined> {
   const [promoted, mixed, sale, fresh] = await Promise.all([
     query("is_promoted=is.true&order=listed_at.desc&limit=8", signal),
-    query(`id=gte.${pivot()}&order=id&limit=6`, signal),
+    query(`id=gte.${pivot()}&order=id&limit=6${PLAIN}`, signal),
     /* ממודעה ממומנת הסינון הוא מגורים למכירה, וצריך שיהיו כאלה בין המועמדים */
-    query(`id=gte.${pivot()}&category=neq.commercial&deal_type=eq.sale&order=id&limit=4`, signal),
-    query("order=created_at.desc&limit=3", signal),
+    query(`id=gte.${pivot()}&category=neq.commercial&deal_type=eq.sale&order=id&limit=4${PLAIN}`, signal),
+    query(`order=created_at.desc&limit=3${PLAIN}`, signal),
   ]);
   if (!promoted || !mixed || !sale || !fresh) return undefined;
   const seen = new Set<string>();
@@ -118,8 +122,9 @@ async function candidates(signal: AbortSignal): Promise<Card[] | undefined> {
       out.push(card);
     }
   };
-  /* מקודמים קודם לכל השאר גם בחפיסה עצמה, ולכן כשיש כאלה - רק הם */
-  add(promoted.length ? promoted : [...mixed, ...sale], false);
+  /* מקודמים קודם לכל השאר גם בחפיסה עצמה, ולכן כשיש כאלה - רק הם. מקודם עם סרטון או ביריד
+     לא מוצג מכאן, אבל גם אז אף נכס רגיל לא תופס את מקומו */
+  add(promoted.length ? promoted.filter((p) => !p.video_url && !p.open_house) : [...mixed, ...sale], false);
   add(fresh, true);
   return out;
 }

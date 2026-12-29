@@ -16,8 +16,8 @@ const playwrightMod = process.env.PLAYWRIGHT_MODULE
 const { chromium } = playwrightMod.chromium ? playwrightMod : playwrightMod.default;
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+// 800x600: בתמונה של פיקסל אחד עם srcset ה-naturalWidth מתעגל ל-0, כמו תמונה שנכשלה
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAyAAAAJYAQAAAACyDb/dAAAAUUlEQVR42u3BAQ0AAADCoPdPbQ8HFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD8G+y4AAFJyw/RAAAAAElFTkSuQmCC',
   'base64'
 );
 const IMG = 'https://obookujgolazrwycsiyn.supabase.co/storage/v1/object/public/property-images/';
@@ -110,7 +110,8 @@ const base = 'http://127.0.0.1:' + server.address().port;
 const leads = [];
 const browser = await chromium.launch({ args: ['--no-proxy-server'] });
 /* ‏hold: רשימת הנכסים לא מגיעה עד window.__release() */
-async function open(hold) {
+let broken = false;   // התמונה הראשונה המוקטנת נכשלת, הקובץ המקורי תקין
+async function open(hold, newcomer) {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
     deviceScaleFactor: 2,
@@ -137,7 +138,7 @@ async function open(hold) {
     const mock = { createClient() { return { from: qb }; } };
     Object.defineProperty(window, 'supabase', { configurable: true, get() { return mock; }, set() {} });
     try {
-      localStorage.setItem('sk_swipe_tour_seen_mobile', '2');
+      if (${!newcomer}) localStorage.setItem('sk_swipe_tour_seen_mobile', '2');
       localStorage.setItem('sk_swipe_tour_seen_desktop', '2');
     } catch (e) {}
   })();` });
@@ -151,6 +152,7 @@ async function open(hold) {
       await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
       return;
     }
+    if (broken && /render\/image.*-1\.jpg/.test(url)) { await route.fulfill({ status: 500, body: '' }); return; }
     if (/\/storage\/v1\/(render\/image|object)\/public\//.test(url)) {
       await route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
       return;
@@ -205,6 +207,28 @@ try {
     if (early === 'photo') assert.equal(await top(), 'דירת 4 חדרים');
     assert.deepEqual(errors, []);
     await page.context().close();
+  }
+  /* ביקור ראשון, ולחיצה על קשר לפני הרשימה: הגיליון נפתח, וההדרכה לא חוסמת אותו */
+  {
+    const { page } = await open(true, true);
+    await page.goto(base + '/swipe', { waitUntil: 'domcontentloaded' });
+    await showsIn(page, '.sw-top-card', 1);
+    await page.locator('#swRailAdv').click();
+    await page.evaluate(() => window.__release());
+    await page.waitForSelector('#swBsBody [data-contact="wa"]', { timeout: 5000 });
+    assert.equal(await page.locator('#swTour').isVisible(), false);
+    await page.context().close();
+  }
+  /* התמונה המוקטנת נכשלה לפני ש-swipe.js הגיע: הכרטיס המלא עדיין נופל לקובץ המקורי */
+  {
+    broken = true;
+    const { page } = await open(true);
+    await page.goto(base + '/swipe', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => { const i = document.querySelector('.sw-top-card img.sw-cimg'); return i && i.complete && !i.naturalWidth; });
+    await page.evaluate(() => window.__release());
+    await page.waitForFunction(() => { const i = document.querySelector('#swTopCard img.sw-cimg'); return i && i.naturalWidth && /object\/public/.test(i.currentSrc) && !i.classList.contains('sw-wait'); }, null, { timeout: 5000 });
+    await page.context().close();
+    broken = false;
   }
   /* נכס שכבר נראה, או שירד מהאתר בזמן שהדף במטמון */
   {

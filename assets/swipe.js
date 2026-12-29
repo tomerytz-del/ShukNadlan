@@ -1650,7 +1650,8 @@
     return out;
   }
   /* ‏first: מה ש-swipe-first.js כבר מציג (רק בבנייה הראשונה). אם הנכס עדיין בחפיסה של הסינון הזה
-     הוא נשאר ראשון, מאותה תמונה; אם לא (ירד, או סינון אחר) - החפיסה הרגילה מחליפה אותו */
+     הוא נשאר ראשון, מאותה תמונה, גם אצל מי שחוזר/ת ומחכה לו/ה ירידת מחיר (היא השנייה): כרטיס שמתחלף
+     אחרי שכבר הסתכלו עליו גרוע מסדר. אם לא (ירד, או סינון אחר) - החפיסה הרגילה מחליפה אותו */
   function adoptFirst(first, props) {
     if (!first || pidWant || !props.some(function (x) { return String(x.id) === first.id; })) return null;
     pidWant = first.id;
@@ -2398,7 +2399,8 @@
      ל-srcset מריצה את הטעינה מההתחלה */
   function keepImg(old, top) {
     var im = top && top.querySelector('img.sw-cimg');
-    if (!old || !im || old.getAttribute('src') !== im.getAttribute('src')) return;
+    // תמונה שכבר נכשלה: התג החדש נטען שוב, ונופל לקובץ המקורי (‏data-orig)
+    if (!old || !im || old.getAttribute('src') !== im.getAttribute('src') || (old.complete && !old.naturalWidth)) return;
     Array.prototype.forEach.call(im.attributes, function (a) { if (old.getAttribute(a.name) !== a.value) old.setAttribute(a.name, a.value); });
     im.replaceWith(old);
   }
@@ -4792,13 +4794,12 @@
          "אחורה" מדף נכס). */
       var first = window.SwipeFirst ? SwipeFirst.take() : null;
       buildDeck(first);
-      if (!urlHasFilter && !cameBack() && view === 'deck') maybeTour();
+      /* לחיצה שנעשתה על הכרטיס מהשרת לפני שהגענו לכאן - רק אם הוא עדיין הכרטיס העליון. ההדרכה
+         לא נפתחת מעליה: היא הייתה חוסמת את מה שנלחץ, או נסגרת מיד ונרשמת כנצפתה */
+      var askedBtn = first && first.asked && cur() && cur().p && String(cur().p.id) === first.id ? document.querySelector(first.asked) : null;
+      if (askedBtn) askedBtn.click();
+      else if (!urlHasFilter && !cameBack() && view === 'deck') maybeTour();
       maybeResume();
-      /* לחיצה שנעשתה על הכרטיס מהשרת לפני שהגענו לכאן - רק אם הוא עדיין הכרטיס העליון */
-      if (first && first.asked && cur() && cur().p && String(cur().p.id) === first.id) {
-        var askedBtn = document.querySelector(first.asked);
-        if (askedBtn) askedBtn.click();
-      }
       var v0 = params.get('view');
       var hs = history.state;
       if (v0 === 'likes' && hs && hs.swView === 'likes') likesResume = hs.from === 'map' || hs.from === 'list' ? hs.from : 'deck';
