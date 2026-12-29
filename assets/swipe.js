@@ -26,7 +26,8 @@
   var SUPABASE_ANON_KEY = 'sb_publishable_oq0dgmwKy83K7sDO3hoDMA_VpSnR5Fx';
   var INQUIRY_URL = SUPABASE_URL + '/functions/v1/property-inquiry-intake';
   var SAVED_SEARCH_URL = SUPABASE_URL + '/functions/v1/saved-search-intake';
-  var COLS = 'id, price, price_unit, title, description, marketing_description, rooms, size_sqm, floor, city, city_id, street, address, house_number, ' +
+  /* ‏בלי description ו-marketing_description: שליש ממשקל הרשימה, ומוצגים רק בגיליון (‏loadDesc) */
+  var COLS = 'id, price, price_unit, title, rooms, size_sqm, floor, city, city_id, street, address, house_number, ' +
     'property_type, deal_type, category, price_includes_vat, created_at, listed_at, lat, lng, is_promoted, images, features, agent_id, agency_id, listing_number, ' +
     'neighborhood_id, sales_area, open_house, open_house_start, open_house_end, video_url, video_poster_url, agencies!properties_agency_id_fkey(name, slug, logo_url, cover_url), neighborhoods(name,is_planned), ' +
     /* ‏R5-5: הסינון המתקדם שמגיע מדף הבית (‏hf=) */
@@ -399,12 +400,21 @@
   }
   /* סיבוב או שינוי גודל: אותה התאמה מחדש לכל כרטיס שתמונתו כבר נטענה (‏--win-h ומצב) */
   var refitT = 0;
-  window.addEventListener('resize', function () {
+  function refit() {
     clearTimeout(refitT);
     refitT = setTimeout(function () {
       Array.prototype.forEach.call(document.querySelectorAll('.sw-card .sw-cimg'), function (im) { if (im.complete) fitCard(im); });
     }, 120);
-  });
+  }
+  window.addEventListener('resize', refit);
+  /* גם כשהחפיסה עצמה משנה גודל בלי resize של החלון: רצועת העוגיות מקצרת אותה, וסגירתה מחזירה */
+  if (window.ResizeObserver) new ResizeObserver(function () {
+    if (!$('swDeck').offsetHeight) return;   // החפיסה מוסתרת (רשימה, מפה, אהבתי) - אין מידה, והתאמה ל-0 מוחקת את הנכונה
+    refit();
+    if (!$('swTour').hidden) placeTour();
+    var ba = document.querySelector('#swTopCard .sw-ba');
+    if (ba) placeBa(ba);
+  }).observe($('swDeck'));
   function imgSrc(u, w) {
     var small = sized(u, w);
     return 'src="' + esc(small) + '"' + (small !== u ? ' data-orig="' + esc(u) + '"' : '');
@@ -554,10 +564,15 @@
     vizEligP.set(p.id, pr);
     return pr;
   }
-  /* הכרטיס שעל המסך ושניים אחריו: הזוג נטען מראש, והשקופית מצטרפת כשהוא מוכן */
+  /* הכרטיס שעל המסך ואחד אחריו: הזוג נטען מראש, והשקופית מצטרפת כשהוא מוכן. רק אחרי שהתמונה
+     העליונה הגיעה - זוג הוא שתי תמונות ברוחב מלא, והוא התחרה בה על הרשת */
   function vizPrime() {
     if (!vizReady) return;
-    for (var i = idx; i < Math.min(deck.length, idx + 3); i++) {
+    var at = cur();
+    afterHeroPaint($('swTopCard'), function () { if (cur() === at) vizPrimeNow(); });
+  }
+  function vizPrimeNow() {
+    for (var i = idx; i < Math.min(deck.length, idx + 2); i++) {
       (function (c) {
         if (!c || c.slot !== 'property' || !photos(c.p).length) return;
         var pr = vizMap.has(c.p.id) ? vizPrep(c.p) : vizEligible(c.p);
@@ -653,9 +668,9 @@
   function load() {
     if (!window.supabase) return Promise.resolve([]);
     sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-    var specP = window.MarketScope ? MarketScope.spec(sb) : Promise.resolve(null), mspec = null;
+    var specP = window.MarketScope ? MarketScope.spec(sb) : Promise.resolve(null);
     /* כתבות לכרטיס הכתבה (§6.1): 12 האחרונות עם הגוף (זמן קריאה ותקציר). יוצאות במקביל
-       לנכסים ולא מעכבות את הכרטיס הראשון - מה שלא הגיע תוך שנייה וחצי פשוט לא בחפיסה הזו */
+       לנכסים ולא מעכבות את הכרטיס הראשון - מה שלא הגיע רבע שנייה אחריהם פשוט לא בחפיסה הזו */
     /* רק כתבות של השוק הזה או של "כל השווקים" (‏20280426090000), ו-{עיר}
        בכתבה כללית הוא שם העיר של השוק (ShukMarkets.cityText) */
     var artQ = sb.from('articles_public').select('id, slug, title, subtitle, category, cover_url, body, published_at');
@@ -664,12 +679,17 @@
       .then(function (r) {
         articles = ((r && r.data) || []).map(function (a) { return ShukMarkets.cityArticle(a, market); });
       }, function () {});
-    return specP.then(function (spec) {
-      mspec = spec;
+    /* כל היועצים במקביל לנכסים (עשרות שורות) ולא אחריהם: סבב פחות לשרת לפני הכרטיס הראשון.
+       מי שלא הגיע ברשימה (מעל 1,000) מושלם אחר כך לפי מזהה. */
+    var AG_COLS = 'id, display_name, slug, phone_e164, photo_url, photo_position, cover_url';
+    var addAgents = function (r) { ((r && r.data) || []).forEach(function (a) { agents.set(a.id, a); }); };
+    var agentsP = sb.from('agency_members_public').select(AG_COLS).limit(1000).then(addAgents, function () {});
+    // הנכסים לא מחכים למיפוי הערים בשוק ברירת המחדל (‏querySpec): הוא נדרש רק ל-keepRows שאחריהם
+    return (window.MarketScope ? MarketScope.querySpec(sb) : specP).then(function (spec) {
       /* הסינון כאן בצד הלקוח, ולכן מה שלא נטען לא יופיע לעולם לגולש/ת שסינן/ה.
-         עמוד ראשון של 300 (כמו קודם, בלי עיכוב לכרטיס הראשון), ואם הוא מלא - ממשיכים
-         בעמודים עד שהנכסים נגמרים (תקרת ביטחון 2,000). id כמפתח מיון אחרון כדי שהעמודים לא יחפפו. */
-      var PAGE = 300, MAX = SWIPE_MAX, all = [];
+         עמוד של 1,000 (התקרה של PostgREST), ואם הוא מלא - ממשיכים בעמודים עד שהנכסים נגמרים
+         (תקרת ביטחון 2,000). id כמפתח מיון אחרון כדי שהעמודים לא יחפפו. */
+      var PAGE = 1000, MAX = SWIPE_MAX, all = [];
       function page(from) {
         var q = sb.from('properties').select(COLS).eq('status', 'active');
         if (window.MarketScope) q = MarketScope.apply(q, spec);
@@ -682,21 +702,37 @@
             return page(from + PAGE);
           });
       }
-      return page(0);
+      return Promise.all([page(0), specP]);
     }).then(function (res) {
-      var rows = res || [];
+      var rows = res[0] || [], mspec = res[1];
       if (rows.length >= SWIPE_MAX) console.warn('swipe: נטענו ' + SWIPE_MAX + ' נכסים - ייתכן שיש עוד שלא נטענו');
       // סבב 5 §1: בלי נכסים מעיר של שוק אחר (שדה נחום, נוף הגליל...) - הסינון בשרת עוד לא חל על אנונימיים
       if (window.MarketScope && MarketScope.keepRows) rows = MarketScope.keepRows(rows, mspec);
-      var ids = rows.map(function (p) { return p.agent_id; }).filter(Boolean)
-        .filter(function (v, i, a) { return a.indexOf(v) === i; });
-      var agentsP = ids.length
-        ? sb.from('agency_members_public').select('id, display_name, slug, phone_e164, photo_url, photo_position, cover_url').in('id', ids)
-          .then(function (r) { ((r && r.data) || []).forEach(function (a) { agents.set(a.id, a); }); }, function () {})
-        : Promise.resolve();
-      var artWait = Promise.race([artP, new Promise(function (ok) { setTimeout(ok, 1500); })]);
-      return Promise.all([agentsP, artWait]).then(function () { return rows; });
+      var agentsAll = agentsP.then(function () {
+        var miss = rows.map(function (p) { return p.agent_id; }).filter(function (v, i, a) { return v && !agents.has(v) && a.indexOf(v) === i; });
+        return miss.length ? sb.from('agency_members_public').select(AG_COLS).in('id', miss).then(addAgents, function () {}) : null;
+      });
+      // הכתבות יצאו עם הנכסים; מה שעוד לא הגיע לא מעכב את הכרטיס הראשון
+      var artWait = Promise.race([artP, new Promise(function (ok) { setTimeout(ok, 250); })]);
+      return Promise.all([agentsAll, artWait]).then(function () { return rows; });
     }).catch(function (e) { console.warn('swipe: טעינת הנכסים נכשלה', e); return []; });
+  }
+  /* התיאור נטען כשהגיליון נפתח, פעם אחת לנכס. כישלון - בלי תיאור, ופתיחה הבאה מנסה שוב */
+  function descHtml(p) {
+    var d = p.marketing_description || p.description || '';
+    return d ? '<h3 class="sw-sub-h">תיאור</h3><p class="sw-desc">' + esc(d) + '</p>' : '';
+  }
+  function loadDesc(p) {
+    if (!sb || p.description !== undefined || p.descBusy) return;
+    p.descBusy = true;
+    sb.from('properties').select('description, marketing_description').eq('id', p.id).maybeSingle().then(function (r) {
+      p.descBusy = false;
+      if (!r || r.error) return;
+      p.description = (r.data && r.data.description) || '';
+      p.marketing_description = (r.data && r.data.marketing_description) || '';
+      var box = $('swDescBox');
+      if (box && sheetCard && sheetCard.p === p) box.innerHTML = descHtml(p);
+    }, function () { p.descBusy = false; });
   }
 
   /* ---------- 2. הסינון ---------- */
@@ -1820,7 +1856,8 @@
     $('swSortN').textContent = countLabel(shownCount());
     renderDeck();
     syncResetSeen();
-    renderList();
+    // הרשימה מצוירת רק כשהיא מוצגת (‏setView מצייר בכניסה אליה): ציור נסתר הוריד עשרות תמונות קטנות
+    if (view === 'list') renderList();
     if (mapReady) drawMapMarkers();
   }
   /* R1 ב-DEBUG: לפחות 3 נכסים בין שני כרטיסים שאינם נכס (חוץ מהגשר והסיום) */
@@ -2190,9 +2227,9 @@
       '<span class="sw-ba-hand" aria-hidden="true" hidden>' + HAND + '</span>' +
       '<div class="sw-ba-strip" role="slider" tabindex="0" aria-label="ידית השוואה: גררו להשוואה בין לפני לאחרי" aria-valuemin="3" aria-valuemax="97" aria-valuenow="50"></div></div>';
   }
-  /* ‏P0-8: כל התמונה היא אזור הווילון. גרירה אופקית בכל נקודה מזיזה את הווילון ולא את הכרטיס;
-     גרירה אנכית עוברת לשקופית הבאה/הקודמת, והקשה - כמו בכל תמונה. מדפדפים את הכרטיס
-     מבלוק הטקסט שמתחת או מ-♥/✕ (מטפל הכרטיס מדלג על ‎.sw-ba‎ במפורש) */
+  /* בכרטיס (‏inCard) רק הידית גוררת את הווילון (תומר 29.12.2026: "ההדמיות תוך כדי גלישה מפריעות"):
+     בשאר התמונה המגע עולה למטפל של הכרטיס, ולכן שומרים, מדלגים, פותחים פרטים ומחליפים תמונה
+     כמו בכל שקופית. בסטודיו שבגיליון אין מה להחליק, ושם כל התמונה גוררת. */
   function bindBa(el, inCard) {
     if (!el) return;
     var strip = el.querySelector('.sw-ba-strip'), on = false, sx = 0, sy = 0, axis = '';
@@ -2208,6 +2245,8 @@
       el.style.setProperty('--pos', pos + '%');
       strip.setAttribute('aria-valuenow', String(Math.round(pos)));
     }
+    // ‏‎.sw-ba-strip‎ הוא עיגול של 64px סביב הידית - גדול מהאצבע, בלי לתפוס את התמונה
+    function onKnob(e) { var k = strip.getBoundingClientRect(); return Math.hypot(e.clientX - k.left - k.width / 2, e.clientY - k.top - k.height / 2) <= k.width / 2; }
     function touched() { baHintGone = true; el.classList.add('is-touched'); }
     /* ‏D1 (תומר 29.10): יד קטנה שגוררת את ידית הווילון, בפעם הראשונה בכל נכס בביקור. נעלמת
        בנגיעה הראשונה בווילון ולא חוזרת לאותו נכס (‏sessionStorage). ‏pointer-events:none */
@@ -2216,7 +2255,7 @@
     function handGone() { if (hand && !hand.hidden) { hand.hidden = true; el.classList.remove('has-hand'); baHandDone(pid, true); } }
     function fromX(x) { var r = el.getBoundingClientRect(); if (r.width) set((x - r.left) / r.width * 100); }
     el.addEventListener('pointerdown', function (e) {
-      if (e.target.closest('button,a')) return;
+      if (e.target.closest('button,a') || (inCard && !onKnob(e))) return;
       handGone();
       e.stopPropagation(); e.preventDefault();
       on = true; axis = ''; sx = e.clientX; sy = e.clientY;
@@ -2236,10 +2275,6 @@
       el.addEventListener(t, function (e) {
         if (!on) return;
         e.stopPropagation(); on = false; el.classList.remove('is-dragging');
-        if (!inCard || t === 'pointercancel') return;
-        var top = $('swTopCard'), dy = e.clientY - sy;
-        if (axis === 'y' && Math.abs(dy) > 50) nextPhoto(top, dy < 0 ? 1 : -1);
-        else if (!axis) { var r = el.getBoundingClientRect(); nextPhoto(top, (sx - r.left) < r.width / 2 ? 1 : -1); }
       });
     });
     el.addEventListener('click', function (e) { if (!e.target.closest('button,a')) e.stopPropagation(); });
@@ -2269,9 +2304,9 @@
   }
   /* פעם במכשיר: הידית זזה 50% → 70% וחוזרת, כשהשקופית גלויה ואין גיליון מעליה */
   function baIntro() {
-    // ‏P0-8: פעם במכשיר - איך מדפדפים כשכל התמונה היא וילון
+    // ‏P0-8: פעם במכשיר - הידית משווה, והתמונה מחליקה
     // ‏Variant C: בטלפון היד שעל הידית מסבירה, בלי הודעה כפולה
-    if (!store('sk_ba_hint') && !phoneC()) { store('sk_ba_hint', '1'); toast('גררו את הידית כדי להשוות. כדי לעבור לנכס הבא, החליקו על הטקסט שלמטה או לחצו על ❤ או ✕.', 6000); }
+    if (!store('sk_ba_hint') && !phoneC()) { store('sk_ba_hint', '1'); toast('גררו את הידית כדי להשוות. כדי לעבור לנכס הבא, החליקו על התמונה או לחצו על ❤ או ✕.', 6000); }
     if (store('sk_viz_ba_intro') || reduceMotion) return;
     setTimeout(function () {
       var c = cur(), top = $('swTopCard'), el = top && top.querySelector('.sw-card.is-ba .sw-ba');
@@ -2689,7 +2724,33 @@
     setTimeout(function () { var t = $('swSheetBody').querySelector('.sw-tiles'); if (t) t.scrollIntoView({ block: 'center' }); }, 80);
   });
 
-  var deciding = false;   // הכרטיס עוד עף - לחיצה כפולה לא מדלגת על הנכס הבא
+  /* לחיצה כפולה על כפתור (או מקש) לא מחליטה על נכס שעוד לא נראה: 220ms בין החלטות. בהחלקה
+     האצבע חייבת לעבור דרך, ולכן מספיק 120ms נגד אירוע כפול. הכרטיס עצמו מתחלף מיד בשני המקרים */
+  var decidedAt = -1e9, DECIDE_GAP = { swipe: 120, btn: 220, key: 220 }, nudgeT = 0;
+  /* הכרטיס שהוחלט עליו עף כשכבה מנותקת מעל החפיסה, והכרטיס הבא כבר פעיל מתחתיו. ‏animate ולא
+     מחלקה: הגרירה כותבת transform מוטבע, והוא גבר על ‎.fly-*‎ - הכרטיס דהה במקום שבו האצבע עזבה */
+  function flyOut(top, dir) {
+    var card = top && top.querySelector('.sw-card');
+    if (!card || reduceMotion || !card.animate) return;
+    var from = card.style.transform || 'none', w = $('swDeck').offsetWidth || 390, s = dir === 'like' ? 1 : -1;
+    top.removeAttribute('id');
+    top.className = 'sw-top-card sw-fly';
+    top.setAttribute('aria-hidden', 'true');
+    top.inert = true;
+    card.style.transition = 'none';
+    $('swDeck').appendChild(top);
+    card.animate([{ transform: from, opacity: 1 }, { opacity: 1, offset: 0.6 }, { transform: 'translate(' + s * w * 1.3 + 'px,0) rotate(' + s * 16 + 'deg)', opacity: 0 }],
+      { duration: 240, easing: 'cubic-bezier(.3,.4,.6,1)', fill: 'forwards' });
+    setTimeout(function () { top.remove(); }, 240);
+  }
+  /* מעבר לכרטיס הבא מיד, והישן עף מעליו */
+  function advance(dir, promote) {
+    var top = $('swTopCard');
+    decidedAt = performance.now();
+    idx = Math.min(idx + 1, deck.length - 1);
+    renderDeck(promote);
+    flyOut(top, dir);
+  }
   var gestured = false;
   function noteGesture() {
     if (gestured) return;
@@ -2700,8 +2761,7 @@
   function decide(dir, via) {
     noteGesture();
     var c = cur();
-    if (deciding || !c || c.slot === 'end' || c.slot === 'seen_end') return;
-    var top = $('swTopCard');
+    if (performance.now() - decidedAt < DECIDE_GAP[via || 'swipe'] || !c || c.slot === 'end' || c.slot === 'seen_end') return;
     var added = false;
     /* כרטיסי הזמנה אינם "אהבתי" ואינם "דילוג": ♥ = הפעולה הראשית, וכל השאר ממשיך הלאה */
     if (PROMO[c.slot]) {
@@ -2714,9 +2774,7 @@
     if (c.slot === 'np_bridge') {
       shukTrack('swipe_nophoto_bridge', { count: c.count });
       history_.push({ i: idx, liked: null });
-      deciding = true;
-      var go_ = function () { deciding = false; idx = Math.min(idx + 1, deck.length - 1); renderDeck(); };
-      if (top && !reduceMotion) { top.classList.add(dir === 'like' ? 'fly-like' : 'fly-skip'); setTimeout(go_, 220); } else go_();
+      advance(dir);
       return;
     }
     if (dir === 'like' && c.p && likes.indexOf(c.p.id) < 0) { likes.push(c.p.id); saveLikes(); added = true; sessionLikes++; lastLiked = c; }
@@ -2730,16 +2788,16 @@
     else { shukTrack('swipe_skip', { slot: c.slot, position: c.pos }); if (c.slot === 'property') seenMark(c.p, 'p'); }
     // ‏liked רק כשהלייק נוסף עכשיו - ביטול לא מוחק לייק ותיק
     history_.push({ i: idx, liked: added ? c.p.id : null });
-    deciding = true;
-    var go = function () { deciding = false; idx = Math.min(idx + 1, deck.length - 1); renderDeck(true); tourAdvance(); if (added) maybeNudge(); };
-    if (top && !reduceMotion) {
-      top.classList.add(dir === 'like' ? 'fly-like' : 'fly-skip');
-      setTimeout(go, 220);
-    } else go();
+    advance(dir, true);
+    tourAdvance();
+    // אחרי התעופה. נגיעה בכרטיס הבא או ביטול מבטלים: הגיליון לא נפתח מתחת לאצבע (הלייק הבא יציע שוב)
+    clearTimeout(nudgeT);
+    if (added) nudgeT = setTimeout(maybeNudge, reduceMotion ? 0 : 220);
   }
   function undo() {
     var h = history_.pop();
     if (!h) return;
+    clearTimeout(nudgeT);
     if (h.liked) { likes = likes.filter(function (x) { return x !== h.liked; }); saveLikes(); }
     idx = h.i;
     renderDeck();
@@ -2750,10 +2808,7 @@
   function promoNext(c, how, dir) {
     if (!c.acted) promoDismiss(c, how);
     history_.push({ i: idx, liked: null });
-    deciding = true;
-    var top = $('swTopCard');
-    var go_ = function () { deciding = false; idx = Math.min(idx + 1, deck.length - 1); renderDeck(); };
-    if (top && !reduceMotion) { top.classList.add(dir === 'like' ? 'fly-like' : 'fly-skip'); setTimeout(go_, 220); } else go_();
+    advance(dir);
   }
   function promoGo(c, via) {
     // בחירת עסקה: אין פעולה ראשית אחת - ♥ או החלקה למעלה ממשיכים בכל הנכסים, והקשה על הכרטיס לא עושה דבר
@@ -2879,13 +2934,10 @@
     reelSync();
   }
 
-  /* ‏Variant C: בטלפון "צרו הדמיה" ירד מהכרטיס אל הגיליון - מהשקופית לפני/אחרי הגיליון נפתח
-     בלשונית "✨ הדמיה" (‏openSheetFor פותח אותה רק כש-studioOk), ומכל שקופית אחרת ב"פרטים" */
-  function sheetOpts(card) {
+  /* הגיליון נפתח ב"פרטים" מכל שקופית, ובנכס ביריד - עם הטופס פתוח (תומר 29.10 02:20) */
+  function sheetOpts() {
     var c = cur();
-    // נכס ביריד: הגיליון נפתח עם הטופס (תומר 29.10 02:20), גם מהשקופית לפני/אחרי
-    if (c && c.p && fairLive(c.p)) return { form: true };
-    return card && card.classList.contains('is-ba') && phoneC() ? { tab: 'viz', from: 'slide_cta' } : {};
+    return { form: !!(c && c.p && fairLive(c.p)) };
   }
   /* "פונים דרך הטופס, בוואטסאפ או בחיוג עד שבת 31.10 בשעה 23:59 ולא משלמים עמלת תיווך", מחושב
      מסיום היריד של הנכס. הכול בשעון ישראל ולא בשעון הדפדפן: בדפדפן ב-UTC אותו סיום יצא "בשעה 21:59".
@@ -2897,7 +2949,7 @@
     if (!card) return;
     // במחשב: בלי גרירה מקורית של תמונה (אחרת הכרטיס לא זז והחותמת נשארת ב-0)
     top.addEventListener('dragstart', function (e) { e.preventDefault(); });
-    var sx = 0, sy = 0, dx = 0, dy = 0, drag = false, moved = false, tapPromo = false, tapOk = true;
+    var sx = 0, sy = 0, dx = 0, dy = 0, drag = false, moved = false, tapPromo = false, tapOk = true, pid = null, track = [];
     var stampLike = card.querySelector('.sw-stamp.is-like'), stampSkip = card.querySelector('.sw-stamp.is-skip');
     // החותמת מתמלאת עם הגרירה (‏dx/100), ובמאה פיקסלים ההחלטה נופלת
     function stamps(v) {
@@ -2906,30 +2958,48 @@
     }
     card.addEventListener('pointerdown', function (e) {
       if (e.target.closest('button,a,input,label,form,textarea')) return;
-      if (e.target.closest('.sw-ba')) return;   // הווילון - לא הכרטיס (P0-8)
+      if (e.button || (drag && e.pointerId !== pid)) return;   // כפתור ימני, או אצבע שנייה
+      clearTimeout(nudgeT);
+      pid = e.pointerId; track = [[e.timeStamp, e.clientX, e.clientY]];
       drag = true; moved = false; sx = e.clientX; sy = e.clientY; dx = dy = 0;
-      // הקשה על התגיות, הפסים או בלוק המחיר לא מחליפה תמונה; גרירה משם עדיין מחליקה (כך מחליקים בשקופית ההדמיה)
+      // הקשה על התגיות, הפסים או בלוק המחיר לא מחליפה תמונה; גרירה משם עדיין מחליקה
       tapOk = !phoneC() || !e.target.closest('.sw-ctop,.sw-bars,.sw-cbody');
       card.setPointerCapture(e.pointerId);
       card.style.transition = 'none';
     });
     card.addEventListener('pointermove', function (e) {
-      if (!drag) return;
-      dx = e.clientX - sx; dy = e.clientY - sy;
-      if (Math.abs(dx) > 6 || Math.abs(dy) > 6) moved = true;
+      if (!drag || e.pointerId !== pid) return;
+      moveTo(e);
+      track.push([e.timeStamp, e.clientX, e.clientY]);
       card.style.transform = 'translate(' + dx + 'px,' + Math.min(0, dy) + 'px) rotate(' + (dx / 22) + 'deg)';
       stamps(dx);
     });
-    function end() {
-      if (!drag) return;
+    function moveTo(e) {
+      dx = e.clientX - sx; dy = e.clientY - sy;
+      if (Math.abs(dx) > 6 || Math.abs(dy) > 6) moved = true;
+    }
+    function rest() { card.style.transition = ''; card.style.transform = ''; stamps(0); }
+    /* המהירות ב-100ms האחרונים (פיקסלים למילישנייה): החלקה קצרה ומהירה היא החלטה גם בלי 100 פיקסלים.
+       אצבע שנעצרה לפני שעזבה - מהירות אפס */
+    function speed(e) {
+      var a = null;
+      for (var i = track.length - 1; i >= 0 && e.timeStamp - track[i][0] <= 100; i--) a = track[i];
+      var dt = a ? e.timeStamp - a[0] : 0;
+      return dt > 0 ? [(e.clientX - a[1]) / dt, (e.clientY - a[2]) / dt] : [0, 0];
+    }
+    function end(e) {
+      if (!drag || e.pointerId !== pid) return;
       drag = false;
-      card.style.transition = '';
-      stamps(0);
-      var c = cur();
-      if (c && c.slot !== 'end' && c.slot !== 'seen_end' && dx > 100) { decide('like'); return; }
-      if (c && c.slot !== 'end' && c.slot !== 'seen_end' && dx < -100) { decide('skip'); return; }
-      card.style.transform = '';
-      if (dy < -90 && Math.abs(dx) < 80) { if (c && PROMO[c.slot]) promoGo(c, 'up'); else openSheetFor(c, sheetOpts(card)); return; }
+      moveTo(e);
+      var c = cur(), v = speed(e), side = Math.abs(dx) > Math.abs(dy);
+      if (c && c.slot !== 'end' && c.slot !== 'seen_end' && (Math.abs(dx) > 100 || (side && Math.abs(dx) > 40 && v[0] * dx > 0 && Math.abs(v[0]) > 0.5))) {
+        var before = idx;
+        decide(dx > 0 ? 'like' : 'skip');
+        if (idx === before) rest();   // ההחלטה לא התקבלה (נגיעה כפולה, כרטיס אחרון)
+        return;
+      }
+      rest();
+      if ((dy < -90 && Math.abs(dx) < 80) || (!side && dy < -40 && v[1] < -0.5)) { if (c && PROMO[c.slot]) promoGo(c, 'up'); else openSheetFor(c, sheetOpts()); return; }
       if (!moved && c && PROMO[c.slot]) { tapPromo = true; return; }
       if (!moved && tapOk && c && c.slot === 'property') {
         var r = card.getBoundingClientRect();
@@ -2938,10 +3008,11 @@
       }
     }
     card.addEventListener('pointerup', end);
-    card.addEventListener('pointercancel', end);
+    // המערכת לקחה את האצבע (התראה, מחוות של הטלפון) - זו לא החלטה, הכרטיס חוזר למקומו
+    card.addEventListener('pointercancel', function (e) { if (drag && e.pointerId === pid) { drag = false; rest(); } });
     card.addEventListener('click', function (e) {
       var c = cur();
-      if (e.target.closest('[data-up]')) { openSheetFor(c, { form: true }); return; }
+      if (e.target.closest('[data-up]')) { openSheetFor(c, sheetOpts()); return; }
       if (c && PROMO[c.slot]) {
         var wasTap = tapPromo; tapPromo = false;
         if (e.target.closest('[data-promo-go]')) { promoGo(c, 'button'); return; }
@@ -3040,8 +3111,8 @@
     // חיצים ורווח בתוך גבריאלה או תפריט הנגישות שייכים להם, לא לחפיסה
     if (e.target.closest && e.target.closest('#gabW,.a11y-panel')) return;
     var c = cur();
-    if (e.key === 'ArrowRight') { e.preventDefault(); decide('like', 'key'); }
-    else if (e.key === 'ArrowLeft') { e.preventDefault(); decide('skip', 'key'); }
+    if (e.key === 'ArrowRight') { e.preventDefault(); if (!e.repeat) decide('like', 'key'); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); if (!e.repeat) decide('skip', 'key'); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); if (c && PROMO[c.slot]) promoGo(c, 'up'); else if (c && c.slot !== 'end' && c.slot !== 'seen_end') openSheetFor(c); }
     else if (e.key === 'z' || e.key === 'Z' || e.key === 'ז') { undo(); }
     else if (e.key === ' ' && c && c.slot === 'property' && !(e.target.closest && e.target.closest('button,a,[role=button],[role=tab]'))) { e.preventDefault(); nextPhoto($('swTopCard'), 1); }
@@ -3084,7 +3155,6 @@
     var tiles = [['חדרים', rooms(p) || '-'], ['שטח', p.size_sqm ? p.size_sqm + ' מ״ר' : '-'], ['קומה', p.floor != null && p.floor !== '' ? p.floor : '-'], ['סוג', p.property_type || '-']];
     var feats = Array.isArray(p.features) ? p.features : [];
     var FEAT = { elevator: 'מעלית', parking: 'חניה', balcony: 'מרפסת', mamad: 'ממ״ד', storage: 'מחסן', ac: 'מיזוג', furnished: 'מרוהטת', accessible: 'נגישות', ev_charger: 'עמדת טעינה', exclusive: 'בלעדיות', renovated: 'משופצת' };
-    var desc = p.marketing_description || p.description || '';
     var gm = p.lat && p.lng ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(p.lat + ',' + p.lng) : '';
     return '<h3 class="sw-sub-h">פרטי הנכס</h3>' +
       (shown.length ? '<div class="sw-gal">' + shown.map(function (u, i) { return '<img ' + imgSrc(u, 480) + ' alt="' + esc(title(p) + ' - תמונה ' + (i + 1)) + '" loading="lazy" width="220" height="150" data-fb="sw-gimg">'; }).join('') + '</div>' +
@@ -3094,7 +3164,7 @@
       '<p class="sw-daddr"><span aria-hidden="true">📍</span> ' + esc(where(p)) + '</p>' +
       '<div class="sw-tiles">' + tiles.map(function (t) { return '<div><span>' + esc(t[0]) + '</span><b>' + esc(t[1]) + '</b></div>'; }).join('') + '</div>' +
       (feats.length ? '<div class="sw-feats">' + feats.filter(function (f) { return FEAT[f]; }).map(function (f) { return '<span>' + esc(FEAT[f]) + '</span>'; }).join('') + '</div>' : '') +
-      (desc ? '<h3 class="sw-sub-h">תיאור</h3><p class="sw-desc">' + esc(desc) + '</p>' : '') +
+      '<div id="swDescBox">' + descHtml(p) + '</div>' +
       (p.lat && p.lng ? '<h3 class="sw-sub-h">מיקום</h3><div class="sw-minimap" id="swMiniMap"></div>' +
         '<p class="sw-gm"><a href="' + esc(gm) + '" target="_blank" rel="noopener">פתיחה ב-Google Maps ←</a></p>' : '') +
       '<p class="sw-full"><a href="/property?id=' + encodeURIComponent(p.id) + '">לדף הנכס המלא ←</a></p>';
@@ -3162,6 +3232,7 @@
     // ‏P1-M: הנכס נפתח מהתצוגה הזו - "לפרטי הנכס" בגיליון יורש את המקור
     if (c.p && window.shukBrowseMark) shukBrowseMark(view === 'list' ? 'swipe_list' : view === 'map' ? 'swipe_map' : view === 'likes' ? 'likes' : 'swipe', c.p.id);
     if (c.p && c.p.lat && c.p.lng) setTimeout(function () { miniMap(c.p); }, 60);
+    if (c.p) loadDesc(c.p);
   }
   /* ---------- 4א. הסטודיו: לשונית "✨ הדמיה" בגיליון (חלק 2 §4) ----------
      נפתחת מהגלולה, מהכפתור שמתחת לשקופית ומההזמנה; כל דרך אחרת פותחת "פרטים".

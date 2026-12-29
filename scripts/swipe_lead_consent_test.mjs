@@ -116,6 +116,7 @@ try {
       const self = {
         select() { return self; }, eq() { return self; }, order() { return self; },
         limit() { return self; }, range() { return self; }, in() { return self; }, or() { return self; },
+        maybeSingle() { return Promise.resolve({ data: { description: 'תיאור', marketing_description: null }, error: null }); },
         then(ok, err) {
           const data = table === 'properties' ? PROPS : table === 'agency_members_public' ? AGENTS : [];
           return Promise.resolve({ data: data, error: null }).then(ok, err);
@@ -156,23 +157,59 @@ try {
   assert.equal(await page.evaluate(() => window.ShukPaidSocial()), true);
 
   await page.locator('#swTopCard .sw-cmain').click();
+  await page.waitForSelector('#swBanner');
+  assert.equal(await page.locator('#leadForm').isHidden(), true, 'הכפתור הזהב פותח פרטים, לא טופס');
+  await page.locator('#swBanner').click();
   await page.waitForSelector('#swCtaBar .sw-consent input');
   await page.locator('#swCtaBar .sw-consent input').check();
   assert.equal(await page.locator('#swLConsent').isChecked(), true);
   await page.locator('#swSheet .sw-x').click();
   await page.waitForSelector('#swSheet', { state: 'hidden' });
 
+  // רצועת העוגיות (ביקור ראשון) לא מכסה את שמירה / ביטול / דילוג
+  const covered = await page.evaluate(() => ['swLike', 'swUndo', 'swSkip'].filter((id) => {
+    const r = document.getElementById(id).getBoundingClientRect();
+    const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return !hit || !hit.closest('#' + id);
+  }));
+  assert.ok(await page.locator('.shuk-cookie').isVisible(), 'הבדיקה נערכת עם רצועת העוגיות');
+  assert.deepEqual(covered, []);
+
+  const topTitle = () => page.locator('#swTopCard .sw-ctitle').evaluate((el) => el.textContent.trim());
   const box = await page.locator('#swTopCard .sw-card').boundingBox();
+  // 60px לאט ועצירה - לא החלטה
+  await page.mouse.move(box.x + 200, box.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 140, box.y + 200, { steps: 4 });
+  await page.waitForTimeout(150);
+  await page.mouse.up();
+  await page.waitForTimeout(100);
+  assert.equal(await topTitle(), 'דירת 4 חדרים');
+  // אותם 60px מהר - דילוג, והכרטיס הבא פעיל מיד ולא אחרי האנימציה; ביטול מחזיר
+  await page.evaluate(({ x, y }) => new Promise((ok) => {
+    const c = document.querySelector('#swTopCard .sw-card');
+    c.setPointerCapture = () => {};
+    const f = (t, dx) => c.dispatchEvent(new PointerEvent(t, { bubbles: true, pointerId: 1, clientX: x + dx, clientY: y }));
+    f('pointerdown', 0);
+    setTimeout(() => { f('pointermove', -30); setTimeout(() => { f('pointermove', -60); f('pointerup', -60); ok(); }, 16); }, 16);
+  }), { x: box.x + 200, y: box.y + 200 });
+  assert.equal(await topTitle(), 'בית פרטי');
+  await page.locator('#swUndo').click();
+  assert.equal(await topTitle(), 'דירת 4 חדרים');
+  await page.waitForTimeout(150);
+
   const y = box.y + box.height * 0.45;
   await page.mouse.move(box.x + box.width * 0.5, y);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.5 - 170, y, { steps: 8 });
   await page.mouse.up();
   await page.waitForTimeout(400);
-  const title = await page.locator('#swTopCard .sw-ctitle').evaluate((el) => el.textContent.trim());
-  assert.equal(title, 'בית פרטי');
+  assert.equal(await topTitle(), 'בית פרטי');
 
   await page.locator('#swTopCard .sw-cmain').click();
+  await page.waitForSelector('#swBanner');
+  assert.equal(await page.locator('#leadForm').isHidden(), true, 'הכפתור הזהב פותח פרטים, לא טופס');
+  await page.locator('#swBanner').click();
   await page.waitForSelector('#swCtaBar .sw-consent input');
   const state = await page.evaluate(() => {
     const all = Array.prototype.slice.call(document.querySelectorAll('#swLConsent'));

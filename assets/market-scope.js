@@ -53,23 +53,33 @@
     /* ‏PostgREST חותך ב-1,000 שורות בשקט, וב-view יש 1,163 - רשימת ה-exclude הייתה חסרה
        כ-115 ערים של שווקים אחרים (סבב 5 §1). קוראים בעמודים עד עמוד חלקי */
     var PAGE = 1000;
-    function page(from, acc) {
+    function fetchPage(from) {
       return sb.from('market_cities_public').select('city_id, market_slug').range(from, from + PAGE - 1)
         .then(function (res) {
           if (res.error || !Array.isArray(res.data)) throw res.error || new Error('no data');
-          acc = acc.concat(res.data);
-          // תקרה של 20 עמודים: שרת שמתעלם מהטווח לא יוביל ללולאה אינסופית
-          return res.data.length < PAGE || from >= PAGE * 19 ? { data: acc } : page(from + PAGE, acc);
+          return res.data;
         });
     }
-    promise = page(0, [])
-      .then(function (res) {
+    function rest(from, acc) {
+      return fetchPage(from).then(function (rows) {
+        acc = acc.concat(rows);
+        // תקרה של 20 עמודים: שרת שמתעלם מהטווח לא יוביל ללולאה אינסופית
+        return rows.length < PAGE || from >= PAGE * 19 ? acc : rest(from + PAGE, acc);
+      });
+    }
+    /* העמוד השני יוצא יחד עם הראשון (היום 1,163 ערים): סבב אחד לשרת במקום שניים בטור.
+       כישלון שלו חשוב רק אם הראשון מלא. */
+    var more = rest(PAGE, []);
+    more.catch(function () {});
+    promise = fetchPage(0)
+      .then(function (first) { return first.length < PAGE ? first : more.then(function (r) { return first.concat(r); }); })
+      .then(function (cities) {
         if (market.isDefault) {
-          var others = res.data.filter(function (r) { return r.market_slug !== market.slug; })
+          var others = cities.filter(function (r) { return r.market_slug !== market.slug; })
             .map(function (r) { return r.city_id; });
           return others.length ? { mode: 'exclude', ids: others, slug: market.slug } : null;
         }
-        var mine = res.data.filter(function (r) { return r.market_slug === market.slug; })
+        var mine = cities.filter(function (r) { return r.market_slug === market.slug; })
           .map(function (r) { return r.city_id; });
         return { mode: 'include', ids: mine.length ? mine : [NO_CITY], slug: market.slug };
       })
@@ -78,6 +88,13 @@
         return market.isDefault ? null : { mode: 'include', ids: [NO_CITY], slug: market.slug };
       });
     return promise;
+  }
+
+  /** מה שדרוש לשאילתה עצמה (‏`apply`), בלי לחכות למיפוי כשאפשר: בשוק ברירת המחדל הסינון בשרת
+      הוא לפי ה-slug. ‏`keepRows` ו-`inMarket` צריכים את `spec` המלא. */
+  function querySpec(sb) {
+    var market = activeMarket();
+    return market && market.isDefault ? Promise.resolve({ mode: 'exclude', ids: [], slug: market.slug }) : spec(sb);
   }
 
   /** שורה שכבר נטענה - שייכת לשוק? ‏`slugs` - אזורי הפעילות (רשות). */
@@ -177,5 +194,5 @@
     });
   }
 
-  global.MarketScope = { spec: spec, inMarket: inMarket, memberMarkets: memberMarkets, withOffice: withOffice, orFilter: orFilter, apply: apply, keepRows: keepRows, NO_CITY: NO_CITY, _inBox: inBox, _box: marketBox };
+  global.MarketScope = { spec: spec, querySpec: querySpec, inMarket: inMarket, memberMarkets: memberMarkets, withOffice: withOffice, orFilter: orFilter, apply: apply, keepRows: keepRows, NO_CITY: NO_CITY, _inBox: inBox, _box: marketBox };
 })(typeof globalThis !== 'undefined' ? globalThis : window);
