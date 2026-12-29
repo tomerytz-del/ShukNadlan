@@ -2145,7 +2145,7 @@
     function fromX(x) { var r = el.getBoundingClientRect(); if (r.width) set((x - r.left) / r.width * 100); }
     el.addEventListener('pointerdown', function (e) {
       if (e.target.closest('button,a') || (inCard && !onKnob(e))) return;
-      handGone();
+      handGone(); el._grab = true;
       e.stopPropagation(); e.preventDefault();
       on = true; axis = ''; sx = e.clientX; sy = e.clientY;
       try { el.setPointerCapture(e.pointerId); } catch (er) {}
@@ -2172,7 +2172,7 @@
       var d = k === 'ArrowLeft' ? -5 : k === 'ArrowRight' ? 5 : k === 'Home' ? -100 : k === 'End' ? 100 : 0;
       if (!d && k !== ' ') return;
       e.preventDefault(); e.stopPropagation();
-      if (d) { set(v + d); touched(); handGone(); }
+      if (d) { el._grab = true; set(v + d); touched(); handGone(); }
     });
     el._set = set;
     var b0 = bounds();
@@ -2191,28 +2191,42 @@
     el.style.setProperty('--ba-y', y + 'px');
     el.style.setProperty('--cbody-h', bh + 'px');
   }
-  /* פעם במכשיר: הידית זזה 50% → 70% וחוזרת, כשהשקופית גלויה ואין גיליון מעליה */
+  /* "אור שמרהט את החדר" (29.12.2026): פעם אחת לכל כרטיס, קו אור עובר על החדר ומאחוריו ההדמיה, ואז הידית
+     חוזרת לאמצע. רק בשקופית לפני/אחרי עצמה - לא נכנס לגלישה בין הנכסים */
   function baIntro() {
     // ‏P0-8: פעם במכשיר - הידית משווה, והתמונה מחליקה
     // ‏Variant C: בטלפון היד שעל הידית מסבירה, בלי הודעה כפולה
     if (!store('sk_ba_hint') && !phoneC()) { store('sk_ba_hint', '1'); toast('גררו את הידית כדי להשוות. כדי לעבור לנכס הבא, החליקו על התמונה או לחצו על ❤ או ✕.', 6000); }
-    if (store('sk_viz_ba_intro') || reduceMotion) return;
-    setTimeout(function () {
-      var c = cur(), top = $('swTopCard'), el = top && top.querySelector('.sw-card.is-ba .sw-ba');
-      if (!el || !el._set || openStack.length || bsKind || store('sk_viz_ba_intro')) return;
-      store('sk_viz_ba_intro', '1');
-      var legs = [[50, 70], [70, 50]], t0 = 0, leg = 0, D = 850;
-      var ease = function (t) { return t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
-      function frame(ts) {
-        if (!t0) t0 = ts;
-        var k = Math.min(1, (ts - t0) / D), a = legs[leg];
-        if (el.classList.contains('is-dragging') || cur() !== c) return;
-        el._set(a[0] + (a[1] - a[0]) * ease(k));
-        if (k < 1) requestAnimationFrame(frame);
-        else if (++leg < legs.length) { t0 = 0; requestAnimationFrame(frame); }
+    if (reduceMotion) return;
+    var c = cur(), top = $('swTopCard'), el = top && top.querySelector('.sw-card.is-ba .sw-ba');
+    if (!el || !el._set || c.lit) return;
+    c.lit = true;
+    var imgs = [].slice.call(el.querySelectorAll('.sw-ba-box img')), t0 = 0;
+    var legs = [[0, 100, 1100], [100, 50, 700]], leg = 0;
+    var ease = function (t) { return t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
+    // הנגיעה בידית, מעבר לנכס אחר וגיליון שנפתח מעל עוצרים. הידית נשארת איפה שהאצבע שמה אותה
+    var free = function () { return el.isConnected && cur() === c && !el._grab; };
+    var blocked = function () { return !!(openStack.length || bsKind); };
+    function end() { el.classList.remove('is-lit'); if (free()) el._set(50); }
+    function frame(ts) {
+      if (!free() || blocked()) { end(); return; }
+      if (!t0) t0 = ts;
+      var a = legs[leg], k = Math.min(1, (ts - t0) / a[2]);
+      el.style.setProperty('--pos', (a[0] + (a[1] - a[0]) * ease(k)) + '%');   // לא _set: האור עובר עד הקצוות, הידית לא
+      if (k === 1) {
+        t0 = 0; leg++;
+        el.classList.remove('is-lit');   // האור הולך רק עם הריהוט, לא עם החזרה לאמצע
       }
+      if (leg < legs.length) requestAnimationFrame(frame);
+    }
+    // בלי שתי התמונות אין מה לרהט: אם הן לא הגיעו תוך שנייה וחצי - נשארים בחצי-חצי
+    var late = false, tm = setTimeout(function () { late = true; }, 1500);
+    Promise.all(imgs.map(function (i) { return i.decode ? i.decode() : null; })).then(function () {
+      clearTimeout(tm);
+      if (late || !free() || blocked()) return;
+      el.classList.add('is-lit');
       requestAnimationFrame(frame);
-    }, 450);
+    }, function () { clearTimeout(tm); });
   }
   function vizSlideSeen(c) {
     if (!c.vizSeen) { c.vizSeen = true; shukTrack('viz_slide_view', { property_id: c.p.id, kind: 'ba' }); }
@@ -3822,6 +3836,13 @@
   // ‏D3 מקום 2 (תומר 29.10 00:52): גבריאלה בגזירה בקצה השמאלי של הגיליון אחרי "אהבתי"
   var GAB_ART = '<span class="sw-bs-fig" aria-hidden="true"><img src="/assets/gabriela-cutout-400.webp" alt="" width="400" height="695" decoding="async" onerror="this.parentNode.style.visibility=\'hidden\'"></span>';
   var BELL_ART = '<svg class="sw-bs-svg" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="31" fill="#0e2a6b"/><path d="M22 38c2-2 3-5 3-10a7 7 0 0 1 14 0c0 5 1 8 3 10z" fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/><path d="M29 42a3 3 0 0 0 6 0" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><circle cx="41" cy="22" r="4" fill="#c9a227"/></svg>';
+  /* שלושת הנכסים האחרונים שנשמרו נפתחים כמניפה (29.12.2026). הצילום ולא ההדמיה, כי כאן אין מקום
+     לתווית "הדמיית AI". באותו רוחב שהכרטיס ביקש, ולכן מהמטמון. פחות משניים עם תמונה - הפעמון כמו קודם */
+  function likesFan() {
+    var ph = likedProps().map(function (p) { return photos(p)[0]; }).filter(Boolean).slice(0, 3);
+    if (ph.length < 2) return BELL_ART;
+    return '<span class="sw-fan" aria-hidden="true">' + ph.map(function (u) { return '<img ' + imgSrc(u, srcW(u)) + ' alt="" width="84" height="104" data-fb="sw-fan-i">'; }).join('') + '</span>';
+  }
   function helpBody() {
     var c = cur(), multi = !!(c && c.p && slides(c.p).length > 1);
     var rows = [['→', 'ימינה', 'שמירה במועדפים'], ['←', 'שמאלה', 'דילוג לנכס הבא'], ['↑', 'למעלה', 'פרטים, ✨ הדמיה ויצירת קשר']];
@@ -4008,7 +4029,7 @@
     /* אחרי הלייק השלישי בביקור: אותו טופס התראה כמו ב-alert, עם הנוסח של מי ששמר/ה שלושה נכסים.
        מי ששמר/ה שלושה הראה/תה כוונה. נמדד ב-swipe_nudge_view/click עם kind=alert3, והליד כמו תמיד
        generate_lead swipe_end_alert. תיאום ביקור ושיתוף נשארים ככפתורים כמו ב-like3, ונמדדים ב-swipe_nudge_click עם kind=alert3 מול kind=like3 */
-    alert3: { art: BELL_ART, title: 'שמרתם 3 נכסים 👏', sub: 'רוצים שנעדכן כשנכס כזה ייכנס? נשמור את החיפוש ונשלח רק נכסים חדשים שמתאימים לו.',
+    alert3: { art: likesFan, title: 'שמרתם 3 נכסים 👏', sub: 'רוצים שנעדכן כשנכס כזה ייכנס? נשמור את החיפוש ונשלח רק נכסים חדשים שמתאימים לו.',
       body: function () { return alertBlock('bs'); },
       btns: [['visit', 'sw-navy', 'תיאום ביקור'], ['share', 'sw-white', 'שיתוף המועדפים'], ['later', 'sw-link', 'לא עכשיו']] },
     help: { art: '', title: 'איך מחליקים', sub: '', body: helpBody,
@@ -4053,8 +4074,9 @@
     bsKind = kind; bsCtx = ctx || null;
     bsOpener = document.activeElement;
     $('swBs').className = 'sw-bs is-' + kind;
-    $('swBsArt').innerHTML = d.art || '';
-    $('swBsArt').hidden = !d.art;
+    var art = typeof d.art === 'function' ? d.art() : d.art;
+    $('swBsArt').innerHTML = art || '';
+    $('swBsArt').hidden = !art;
     var title_ = typeof d.title === 'function' ? d.title(ctx) : d.title;
     $('swBsTitle').textContent = title_;
     var sub_ = (ctx && ctx.sub) || d.sub || '';
