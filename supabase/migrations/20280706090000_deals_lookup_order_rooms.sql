@@ -317,7 +317,7 @@ begin
 end $$;
 
 comment on function public.agent_market_deals_lookup(uuid, text, double precision, double precision, text, text, integer, integer, integer, text, text, numeric, text) is
-  'עסקאות רשמיות לסוכן/ת (Elite): רדיוס, שכונה, רחוב, רחוב דומה או עיר. p_order: recent / price_desc / price_asc, על כל העסקאות שעונות ולא רק על האחרונות. p_rooms: מספר חדרים מדויק (20280705090000).';
+  'עסקאות רשמיות לסוכן/ת (Elite): רדיוס, שכונה, רחוב, רחוב דומה או עיר. p_order: recent / price_desc / price_asc, על כל העסקאות שעונות ולא רק על האחרונות. p_rooms: מספר חדרים מדויק (20280706090000).';
 
 revoke all on function public.agent_market_deals_lookup(uuid, text, double precision, double precision, text, text, integer, integer, integer, text, text, numeric, text)
   from public, anon, authenticated;

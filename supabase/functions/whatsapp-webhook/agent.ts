@@ -7461,7 +7461,7 @@ async function toolMarketDealsLookup(ctx: ToolContext, input: Record<string, unk
     p_limit:         Number(input.limit) || 5,
     p_property_type: input.property_type ? String(input.property_type) : null,
     p_neighborhood:  neighborhood || null,
-    // רק כשביקשו: עד שהמיגרציה (20280705090000) רצה, חיפוש רגיל לא מכיר אותם
+    // רק כשביקשו: עד שהמיגרציה (20280706090000) רצה, חיפוש רגיל לא מכיר אותם
     ...(byPrice ? { p_order: input.sort } : {}),
     ...(Number(input.rooms) > 0 ? { p_rooms: Number(input.rooms) } : {}),
   });
