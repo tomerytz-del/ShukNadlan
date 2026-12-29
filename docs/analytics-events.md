@@ -78,16 +78,15 @@ if (window.shukTrack) shukTrack('share', { method:'copy_link' });
 לבעלי מקצוע, ואין לחבר אליו `CompleteRegistration` או המרת Ads של מתווכים.
 
 הטריגר, תגית ה-GA4, ‏`CompleteRegistration` של הפיקסל ותגית ההמרה של Google Ads יושבים
-ב-`docs/gtm-ads-meta-import.json` וממתינים לייבוא ולפרסום (‏`gtm/README.md`, "המחזור השישי").
-עד אז `sign_up` נשאר ב-`PENDING_GTM_EVENTS`. ‏`signup_path` הוא פרמטר מותאם, ולכן צריך
+במכולה מאז גרסה 25 (29.12.2026, ‏`gtm/README.md`); תגית ה-Ads מושהית עד שימולאו ID ו-Label.
+‏`signup_path` הוא פרמטר מותאם, ולכן צריך
 רישום כמימד מותאם ב-GA4 כדי להופיע בדוחות.
 
 **`onboarding_step` (21.12.2026, `docs/onboarding-redesign.md`):** אירוע אחד עם `step`, כדי
-שהמשפך כולו יעבור בטריגר ותגית אחת (`docs/gtm-onboarding-funnel-import.json`) ויורכב ב-GA4
+שהמשפך כולו יעבור בטריגר ותגית אחת (במכולה מאז גרסה 25, 29.12.2026) ויורכב ב-GA4
 מהפרמטר. הצעדים שקורים בשרת - הודעה ראשונה לגבריאלה ונכס ראשון באוויר - אינם נדחפים
 מהדפדפן ונמדדים בשאילתה (`docs/onboarding-redesign.md`, "קו הבסיס"). צעד חדש (כמו `phone_signin_start` ו-`phone_signin_done`)
-הוא ערך של `step`, ולכן אינו צריך תגית, טריגר או ייבוא נוסף. עד הייבוא והפרסום
-`onboarding_step` נשאר ב-`PENDING_GTM_EVENTS`, ו-`step` ו-`result` צריכים רישום כמימדים
+הוא ערך של `step`, ולכן אינו צריך תגית, טריגר או ייבוא נוסף. ‏`step` ו-`result` צריכים רישום כמימדים
 מותאמים ב-GA4.
 
 `engaged_10s` נדחף מ-`assets/engaged-10s.js` (‏`defer` ב-`agency-signup.html`,
@@ -116,8 +115,8 @@ if (window.shukTrack) shukTrack('share', { method:'copy_link' });
 מקבל UUID חדש (‏`ShukVisitAttr.eventId()`). ‏`shukTrack` לעולם אינו זורק.
 
 הגיליון ב-CRM (`assets/crm-profile-nudge.js`, הוסר 21.12.2026) דחף את ארבעת אירועי
-`profile_nudge_*`. הגיליון ירד עם כרטיס "הצעד הבא", והטריגרים שלהם ממתינים למחיקה
-ב-GTM (‏`RETIRED_GTM_EVENTS` ב-`check_gtm_container.py`). הדף אינו טוען את `events.js` (סוכן/ת שפונה ללקוח/ה
+`profile_nudge_*`. הגיליון ירד עם כרטיס "הצעד הבא", והתגיות והטריגרים שלהם נמחקו
+מ-GTM בגרסה 25 (29.12.2026). הדף אינו טוען את `events.js` (סוכן/ת שפונה ללקוח/ה
 שלו/ה אינה פנייה של גולש/ת), ולכן כש-`shukTrack` אינו קיים אותה דחיפה
 יוצאת ישר ל-`dataLayer`, עם `event`, `page_type` ו-`nudge_item`. אין
 באירוע שם, טלפון או מספר רישיון - רק מזהה הפריט החסר.

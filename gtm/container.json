@@ -1,13 +1,13 @@
 {
     "exportFormatVersion": 2,
-    "exportTime": "2026-11-21 23:32:57",
+    "exportTime": "2026-12-29 16:13:08",
     "containerVersion": {
-        "path": "accounts/6376638087/containers/264013397/versions/23",
+        "path": "accounts/6376638087/containers/264013397/versions/25",
         "accountId": "6376638087",
         "containerId": "264013397",
-        "containerVersionId": "23",
-        "name": "Update the \"Page URL - private pages without query\" regex table variable",
-        "description": "Updated the \"Page URL - private pages without query\" regex table variable pattern to include \"reminders-off\" and \"manage-alerts\" paths.",
+        "containerVersionId": "25",
+        "name": "המרות + onboarding + ניקוי profile_nudge",
+        "description": "Tags:\n* Added the \"Ads — conversion generate_lead\" tag (paused), triggered by \"CE — generate_lead\" and blocked by \"BLOCK — is_duplicate\", \"BLOCK — not production host\", \"BLOCK — not production host pageview\", and \"BLOCK — not production host init\".\n* Added the \"GA4 — sign_up\" tag, triggered by \"CE — sign_up\" and blocked by \"BLOCK — not production host\", \"BLOCK — not production host pageview\", and \"BLOCK — not production host init\".\n* Added the \"meta pixel completeregistration\" tag, triggered by \"CE — sign_up\" and blocked by \"BLOCK — not production host\", \"BLOCK — not production host pageview\", and \"BLOCK — not production host init\".\n* Added the \"Ads — conversion sign_up\" tag (paused), triggered by \"CE — sign_up\" and blocked by \"BLOCK — not production host\", \"BLOCK — not production host pageview\", and \"BLOCK — not production host init\".\n* Added the \"GA4 — onboarding_step\" tag, triggered by \"CE — onboarding_step\" and blocked by \"BLOCK — not production host\", \"BLOCK — not production host pageview\", and \"BLOCK — not production host init\".\n* Added the \"meta pixel lead\" tag, triggered by \"CE — generate_lead\" and blocked by \"BLOCK — is_duplicate\", \"BLOCK — not production host\", \"BLOCK — not production host pageview\", and \"BLOCK — not production host init\".\n* Deleted the \"GA4 — profile_nudge_completed_click\", \"GA4 — profile_nudge_shown\", \"GA4 — profile_nudge_later\", and \"GA4 — profile_nudge_dismissed\" tags.\n\nTriggers:\n* Added the \"BLOCK — is_duplicate\" trigger, which fires on custom events matching \".*\" where \"DLV - is_duplicate\" equals \"true\".\n* Added the \"CE — sign_up\" trigger, which fires on custom event \"sign_up\".\n* Added the \"CE — onboarding_step\" trigger, which fires on custom event \"onboarding_step\".\n* Deleted the \"CE — profile_nudge_later\", \"CE — profile_nudge_shown\", \"CE — profile_nudge_completed_click\", and \"CE — profile_nudge_dismissed\" triggers.\n\nVariables:\n* Added Data Layer Variables: \"DLV - event_id\", \"DLV - step\", \"DLV - signup_path\", and \"DLV - role\".",
         "container": {
             "path": "accounts/6376638087/containers/264013397",
             "accountId": "6376638087",
@@ -74,9 +74,14 @@
                         ]
                     }
                 ],
-                "fingerprint": "1795025924556",
+                "fingerprint": "1798558619659",
                 "firingTriggerId": [
                     "2147479573"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -104,9 +109,14 @@
                         "value": "false"
                     }
                 ],
-                "fingerprint": "1793489858147",
+                "fingerprint": "1798558619546",
                 "firingTriggerId": [
                     "2147479553"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -266,9 +276,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1789998764111",
+                "fingerprint": "1798558619656",
                 "firingTriggerId": [
                     "10"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -413,9 +428,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1789998764112",
+                "fingerprint": "1798558619548",
                 "firingTriggerId": [
                     "18"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -530,9 +550,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1789998764112",
+                "fingerprint": "1798558619657",
                 "firingTriggerId": [
                     "30"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -707,9 +732,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1789998764113",
+                "fingerprint": "1798558619657",
                 "firingTriggerId": [
                     "16"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -809,9 +839,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1789998764113",
+                "fingerprint": "1798558619527",
                 "firingTriggerId": [
                     "26"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -896,9 +931,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1789998764113",
+                "fingerprint": "1798558619504",
                 "firingTriggerId": [
                     "28"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -983,9 +1023,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1789998764113",
+                "fingerprint": "1798558619649",
                 "firingTriggerId": [
                     "25"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -1055,9 +1100,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1789998844752",
+                "fingerprint": "1798558619646",
                 "firingTriggerId": [
                     "38"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -1127,9 +1177,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1789998844752",
+                "fingerprint": "1798558619549",
                 "firingTriggerId": [
                     "41"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -1199,9 +1254,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1789998844752",
+                "fingerprint": "1798558619648",
                 "firingTriggerId": [
                     "43"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -1271,9 +1331,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1789998844752",
+                "fingerprint": "1798558619505",
                 "firingTriggerId": [
                     "46"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -1343,9 +1408,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1789998844752",
+                "fingerprint": "1798558619654",
                 "firingTriggerId": [
                     "40"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -1400,9 +1470,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1789998844752",
+                "fingerprint": "1798558619500",
                 "firingTriggerId": [
                     "49"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -1487,9 +1562,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1790206246576",
+                "fingerprint": "1798558619501",
                 "firingTriggerId": [
                     "51"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -1574,9 +1654,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1790206246576",
+                "fingerprint": "1798558619549",
                 "firingTriggerId": [
                     "55"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -1646,9 +1731,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1790457362279",
+                "fingerprint": "1798558619649",
                 "firingTriggerId": [
                     "58"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -1718,9 +1808,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1790457362280",
+                "fingerprint": "1798558619646",
                 "firingTriggerId": [
                     "62"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -1790,9 +1885,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1790457362280",
+                "fingerprint": "1798558619661",
                 "firingTriggerId": [
                     "64"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -1877,9 +1977,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1790457362280",
+                "fingerprint": "1798558619648",
                 "firingTriggerId": [
                     "66"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -1964,9 +2069,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1790457362280",
+                "fingerprint": "1798558619651",
                 "firingTriggerId": [
                     "61"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -2066,9 +2176,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1791041163396",
+                "fingerprint": "1798558619503",
                 "firingTriggerId": [
                     "72"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -2138,9 +2253,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1792506063066",
+                "fingerprint": "1798558619502",
                 "firingTriggerId": [
                     "75"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -2225,297 +2345,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1792836795354",
+                "fingerprint": "1798558619647",
                 "firingTriggerId": [
                     "78"
                 ],
-                "tagFiringOption": "ONCE_PER_EVENT",
-                "monitoringMetadata": {
-                    "type": "MAP"
-                },
-                "consentSettings": {
-                    "consentStatus": "NOT_SET"
-                }
-            },
-            {
-                "accountId": "6376638087",
-                "containerId": "264013397",
-                "tagId": "84",
-                "name": "GA4 — profile_nudge_completed_click",
-                "type": "gaawe",
-                "notes": "לחיצה על הכפתור הראשי בגיליון",
-                "parameter": [
-                    {
-                        "type": "BOOLEAN",
-                        "key": "sendEcommerceData",
-                        "value": "false"
-                    },
-                    {
-                        "type": "LIST",
-                        "key": "eventSettingsTable",
-                        "list": [
-                            {
-                                "type": "MAP",
-                                "map": [
-                                    {
-                                        "type": "TEMPLATE",
-                                        "key": "parameter",
-                                        "value": "nudge_item"
-                                    },
-                                    {
-                                        "type": "TEMPLATE",
-                                        "key": "parameterValue",
-                                        "value": "{{DLV - nudge_item}}"
-                                    }
-                                ]
-                            },
-                            {
-                                "type": "MAP",
-                                "map": [
-                                    {
-                                        "type": "TEMPLATE",
-                                        "key": "parameter",
-                                        "value": "page_type"
-                                    },
-                                    {
-                                        "type": "TEMPLATE",
-                                        "key": "parameterValue",
-                                        "value": "{{DLV - page_type}}"
-                                    }
-                                ]
-                            }
-                        ]
-                    },
-                    {
-                        "type": "TEMPLATE",
-                        "key": "eventName",
-                        "value": "profile_nudge_completed_click"
-                    },
-                    {
-                        "type": "TEMPLATE",
-                        "key": "measurementIdOverride",
-                        "value": "G-40ZLLXSRFY"
-                    }
-                ],
-                "fingerprint": "1792964195972",
-                "firingTriggerId": [
-                    "83"
-                ],
-                "tagFiringOption": "ONCE_PER_EVENT",
-                "monitoringMetadata": {
-                    "type": "MAP"
-                },
-                "consentSettings": {
-                    "consentStatus": "NOT_SET"
-                }
-            },
-            {
-                "accountId": "6376638087",
-                "containerId": "264013397",
-                "tagId": "86",
-                "name": "GA4 — profile_nudge_shown",
-                "type": "gaawe",
-                "notes": "גיליון השלמת פרטים עלה ב-CRM",
-                "parameter": [
-                    {
-                        "type": "BOOLEAN",
-                        "key": "sendEcommerceData",
-                        "value": "false"
-                    },
-                    {
-                        "type": "LIST",
-                        "key": "eventSettingsTable",
-                        "list": [
-                            {
-                                "type": "MAP",
-                                "map": [
-                                    {
-                                        "type": "TEMPLATE",
-                                        "key": "parameter",
-                                        "value": "nudge_item"
-                                    },
-                                    {
-                                        "type": "TEMPLATE",
-                                        "key": "parameterValue",
-                                        "value": "{{DLV - nudge_item}}"
-                                    }
-                                ]
-                            },
-                            {
-                                "type": "MAP",
-                                "map": [
-                                    {
-                                        "type": "TEMPLATE",
-                                        "key": "parameter",
-                                        "value": "page_type"
-                                    },
-                                    {
-                                        "type": "TEMPLATE",
-                                        "key": "parameterValue",
-                                        "value": "{{DLV - page_type}}"
-                                    }
-                                ]
-                            }
-                        ]
-                    },
-                    {
-                        "type": "TEMPLATE",
-                        "key": "eventName",
-                        "value": "profile_nudge_shown"
-                    },
-                    {
-                        "type": "TEMPLATE",
-                        "key": "measurementIdOverride",
-                        "value": "G-40ZLLXSRFY"
-                    }
-                ],
-                "fingerprint": "1792964195972",
-                "firingTriggerId": [
-                    "81"
-                ],
-                "tagFiringOption": "ONCE_PER_EVENT",
-                "monitoringMetadata": {
-                    "type": "MAP"
-                },
-                "consentSettings": {
-                    "consentStatus": "NOT_SET"
-                }
-            },
-            {
-                "accountId": "6376638087",
-                "containerId": "264013397",
-                "tagId": "87",
-                "name": "GA4 — profile_nudge_later",
-                "type": "gaawe",
-                "notes": "אעדכן אחר כך בגיליון השלמת פרטים",
-                "parameter": [
-                    {
-                        "type": "BOOLEAN",
-                        "key": "sendEcommerceData",
-                        "value": "false"
-                    },
-                    {
-                        "type": "LIST",
-                        "key": "eventSettingsTable",
-                        "list": [
-                            {
-                                "type": "MAP",
-                                "map": [
-                                    {
-                                        "type": "TEMPLATE",
-                                        "key": "parameter",
-                                        "value": "nudge_item"
-                                    },
-                                    {
-                                        "type": "TEMPLATE",
-                                        "key": "parameterValue",
-                                        "value": "{{DLV - nudge_item}}"
-                                    }
-                                ]
-                            },
-                            {
-                                "type": "MAP",
-                                "map": [
-                                    {
-                                        "type": "TEMPLATE",
-                                        "key": "parameter",
-                                        "value": "page_type"
-                                    },
-                                    {
-                                        "type": "TEMPLATE",
-                                        "key": "parameterValue",
-                                        "value": "{{DLV - page_type}}"
-                                    }
-                                ]
-                            }
-                        ]
-                    },
-                    {
-                        "type": "TEMPLATE",
-                        "key": "eventName",
-                        "value": "profile_nudge_later"
-                    },
-                    {
-                        "type": "TEMPLATE",
-                        "key": "measurementIdOverride",
-                        "value": "G-40ZLLXSRFY"
-                    }
-                ],
-                "fingerprint": "1792964195972",
-                "firingTriggerId": [
-                    "80"
-                ],
-                "tagFiringOption": "ONCE_PER_EVENT",
-                "monitoringMetadata": {
-                    "type": "MAP"
-                },
-                "consentSettings": {
-                    "consentStatus": "NOT_SET"
-                }
-            },
-            {
-                "accountId": "6376638087",
-                "containerId": "264013397",
-                "tagId": "88",
-                "name": "GA4 — profile_nudge_dismissed",
-                "type": "gaawe",
-                "notes": "סגירת גיליון השלמת פרטים",
-                "parameter": [
-                    {
-                        "type": "BOOLEAN",
-                        "key": "sendEcommerceData",
-                        "value": "false"
-                    },
-                    {
-                        "type": "LIST",
-                        "key": "eventSettingsTable",
-                        "list": [
-                            {
-                                "type": "MAP",
-                                "map": [
-                                    {
-                                        "type": "TEMPLATE",
-                                        "key": "parameter",
-                                        "value": "nudge_item"
-                                    },
-                                    {
-                                        "type": "TEMPLATE",
-                                        "key": "parameterValue",
-                                        "value": "{{DLV - nudge_item}}"
-                                    }
-                                ]
-                            },
-                            {
-                                "type": "MAP",
-                                "map": [
-                                    {
-                                        "type": "TEMPLATE",
-                                        "key": "parameter",
-                                        "value": "page_type"
-                                    },
-                                    {
-                                        "type": "TEMPLATE",
-                                        "key": "parameterValue",
-                                        "value": "{{DLV - page_type}}"
-                                    }
-                                ]
-                            }
-                        ]
-                    },
-                    {
-                        "type": "TEMPLATE",
-                        "key": "eventName",
-                        "value": "profile_nudge_dismissed"
-                    },
-                    {
-                        "type": "TEMPLATE",
-                        "key": "measurementIdOverride",
-                        "value": "G-40ZLLXSRFY"
-                    }
-                ],
-                "fingerprint": "1792964195972",
-                "firingTriggerId": [
-                    "85"
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -2585,9 +2422,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1792971584384",
+                "fingerprint": "1798558619660",
                 "firingTriggerId": [
                     "91"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -2642,9 +2484,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1792971584384",
+                "fingerprint": "1798558619547",
                 "firingTriggerId": [
                     "94"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -2699,9 +2546,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1792971584384",
+                "fingerprint": "1798558619659",
                 "firingTriggerId": [
                     "89"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -2756,9 +2608,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1792971584384",
+                "fingerprint": "1798558619658",
                 "firingTriggerId": [
                     "97"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -2813,9 +2670,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1792971584384",
+                "fingerprint": "1798558619498",
                 "firingTriggerId": [
                     "90"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -2848,9 +2710,14 @@
                         "value": "false"
                     }
                 ],
-                "fingerprint": "1793490086835",
+                "fingerprint": "1798558619504",
                 "firingTriggerId": [
                     "2147479553"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -2935,9 +2802,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794263902012",
+                "fingerprint": "1798558619506",
                 "firingTriggerId": [
                     "102"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -3022,9 +2894,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602742",
+                "fingerprint": "1798558619657",
                 "firingTriggerId": [
                     "107"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -3094,9 +2971,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602742",
+                "fingerprint": "1798558619504",
                 "firingTriggerId": [
                     "110"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -3181,9 +3063,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602743",
+                "fingerprint": "1798558619552",
                 "firingTriggerId": [
                     "116"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -3268,9 +3155,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602744",
+                "fingerprint": "1798558619499",
                 "firingTriggerId": [
                     "124"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -3325,9 +3217,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602744",
+                "fingerprint": "1798558619502",
                 "firingTriggerId": [
                     "126"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -3412,9 +3309,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602819",
+                "fingerprint": "1798558619653",
                 "firingTriggerId": [
                     "137"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -3484,9 +3386,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602820",
+                "fingerprint": "1798558619654",
                 "firingTriggerId": [
                     "141"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -3571,9 +3478,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602820",
+                "fingerprint": "1798558619659",
                 "firingTriggerId": [
                     "144"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -3658,9 +3570,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602821",
+                "fingerprint": "1798558619658",
                 "firingTriggerId": [
                     "150"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -3745,9 +3662,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602821",
+                "fingerprint": "1798558619552",
                 "firingTriggerId": [
                     "154"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -3877,9 +3799,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602821",
+                "fingerprint": "1798558619502",
                 "firingTriggerId": [
                     "156"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -4009,9 +3936,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602822",
+                "fingerprint": "1798558619507",
                 "firingTriggerId": [
                     "162"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -4081,9 +4013,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602822",
+                "fingerprint": "1798558619506",
                 "firingTriggerId": [
                     "169"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -4168,9 +4105,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602822",
+                "fingerprint": "1798558619651",
                 "firingTriggerId": [
                     "171"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -4285,9 +4227,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602823",
+                "fingerprint": "1798558619652",
                 "firingTriggerId": [
                     "175"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -4357,9 +4304,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602824",
+                "fingerprint": "1798558619661",
                 "firingTriggerId": [
                     "183"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -4459,9 +4411,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602824",
+                "fingerprint": "1798558619651",
                 "firingTriggerId": [
                     "185"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -4531,9 +4488,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602824",
+                "fingerprint": "1798558619648",
                 "firingTriggerId": [
                     "189"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -4633,9 +4595,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602825",
+                "fingerprint": "1798558619533",
                 "firingTriggerId": [
                     "192"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -4720,9 +4687,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602825",
+                "fingerprint": "1798558619501",
                 "firingTriggerId": [
                     "197"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -4837,9 +4809,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602825",
+                "fingerprint": "1798558619505",
                 "firingTriggerId": [
                     "199"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -4909,9 +4886,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602826",
+                "fingerprint": "1798558619500",
                 "firingTriggerId": [
                     "204"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -4981,9 +4963,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602826",
+                "fingerprint": "1798558619528",
                 "firingTriggerId": [
                     "209"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -5068,9 +5055,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602826",
+                "fingerprint": "1798558619506",
                 "firingTriggerId": [
                     "212"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -5155,9 +5147,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602898",
+                "fingerprint": "1798558619499",
                 "firingTriggerId": [
                     "215"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -5227,9 +5224,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602898",
+                "fingerprint": "1798558619505",
                 "firingTriggerId": [
                     "218"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -5299,9 +5301,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602898",
+                "fingerprint": "1798558619647",
                 "firingTriggerId": [
                     "221"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -5371,9 +5378,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602899",
+                "fingerprint": "1798558619655",
                 "firingTriggerId": [
                     "224"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -5488,9 +5500,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602899",
+                "fingerprint": "1798558619653",
                 "firingTriggerId": [
                     "227"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -5590,9 +5607,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602899",
+                "fingerprint": "1798558619502",
                 "firingTriggerId": [
                     "130"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -5692,9 +5714,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602899",
+                "fingerprint": "1798558619656",
                 "firingTriggerId": [
                     "176"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -5764,9 +5791,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602899",
+                "fingerprint": "1798558619654",
                 "firingTriggerId": [
                     "214"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -5836,9 +5868,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602900",
+                "fingerprint": "1798558619505",
                 "firingTriggerId": [
                     "239"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -5923,9 +5960,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602900",
+                "fingerprint": "1798558619649",
                 "firingTriggerId": [
                     "242"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -5995,9 +6037,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602900",
+                "fingerprint": "1798558619647",
                 "firingTriggerId": [
                     "244"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -6067,9 +6114,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602900",
+                "fingerprint": "1798558619646",
                 "firingTriggerId": [
                     "246"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -6154,9 +6206,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602900",
+                "fingerprint": "1798558619656",
                 "firingTriggerId": [
                     "249"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -6256,9 +6313,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602901",
+                "fingerprint": "1798558619508",
                 "firingTriggerId": [
                     "167"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -6343,9 +6405,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602901",
+                "fingerprint": "1798558619549",
                 "firingTriggerId": [
                     "253"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -6415,9 +6482,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602901",
+                "fingerprint": "1798558619503",
                 "firingTriggerId": [
                     "256"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -6502,9 +6574,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602901",
+                "fingerprint": "1798558619651",
                 "firingTriggerId": [
                     "259"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -6634,9 +6711,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602902",
+                "fingerprint": "1798558619660",
                 "firingTriggerId": [
                     "263"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -6721,9 +6803,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602902",
+                "fingerprint": "1798558619651",
                 "firingTriggerId": [
                     "267"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -6808,9 +6895,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602902",
+                "fingerprint": "1798558619551",
                 "firingTriggerId": [
                     "241"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -6895,9 +6987,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602902",
+                "fingerprint": "1798558619551",
                 "firingTriggerId": [
                     "271"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -6952,9 +7049,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602903",
+                "fingerprint": "1798558619735",
                 "firingTriggerId": [
                     "277"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -7024,9 +7126,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602903",
+                "fingerprint": "1798558619661",
                 "firingTriggerId": [
                     "211"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -7096,9 +7203,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602903",
+                "fingerprint": "1798558619654",
                 "firingTriggerId": [
                     "283"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -7183,9 +7295,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602904",
+                "fingerprint": "1798558619548",
                 "firingTriggerId": [
                     "286"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -7270,9 +7387,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602904",
+                "fingerprint": "1798558619534",
                 "firingTriggerId": [
                     "292"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -7342,9 +7464,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602976",
+                "fingerprint": "1798558619661",
                 "firingTriggerId": [
                     "229"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -7399,9 +7526,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602977",
+                "fingerprint": "1798558619501",
                 "firingTriggerId": [
                     "302"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -7501,9 +7633,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602977",
+                "fingerprint": "1798558619659",
                 "firingTriggerId": [
                     "304"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -7588,9 +7725,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602977",
+                "fingerprint": "1798558619534",
                 "firingTriggerId": [
                     "307"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -7660,9 +7802,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602978",
+                "fingerprint": "1798558619499",
                 "firingTriggerId": [
                     "234"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -7732,9 +7879,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602979",
+                "fingerprint": "1798558619655",
                 "firingTriggerId": [
                     "318"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -7849,9 +8001,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602979",
+                "fingerprint": "1798558619652",
                 "firingTriggerId": [
                     "310"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -7921,9 +8078,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602979",
+                "fingerprint": "1798558619501",
                 "firingTriggerId": [
                     "266"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -8008,9 +8170,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602980",
+                "fingerprint": "1798558619660",
                 "firingTriggerId": [
                     "237"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -8095,9 +8262,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602980",
+                "fingerprint": "1798558619550",
                 "firingTriggerId": [
                     "328"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -8167,9 +8339,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602980",
+                "fingerprint": "1798558619660",
                 "firingTriggerId": [
                     "330"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -8239,9 +8416,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602980",
+                "fingerprint": "1798558619655",
                 "firingTriggerId": [
                     "133"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -8296,9 +8478,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602981",
+                "fingerprint": "1798558619547",
                 "firingTriggerId": [
                     "334"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -8383,9 +8570,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602981",
+                "fingerprint": "1798558619500",
                 "firingTriggerId": [
                     "279"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -8455,9 +8647,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602981",
+                "fingerprint": "1798558619506",
                 "firingTriggerId": [
                     "119"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -8557,9 +8754,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602981",
+                "fingerprint": "1798558619652",
                 "firingTriggerId": [
                     "339"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -8614,9 +8816,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602981",
+                "fingerprint": "1798558619655",
                 "firingTriggerId": [
                     "258"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -8701,9 +8908,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602982",
+                "fingerprint": "1798558619548",
                 "firingTriggerId": [
                     "343"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -8788,9 +9000,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602982",
+                "fingerprint": "1798558619654",
                 "firingTriggerId": [
                     "345"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -8860,9 +9077,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602982",
+                "fingerprint": "1798558619497",
                 "firingTriggerId": [
                     "166"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -8932,9 +9154,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602982",
+                "fingerprint": "1798558619660",
                 "firingTriggerId": [
                     "348"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -9004,9 +9231,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602983",
+                "fingerprint": "1798558619649",
                 "firingTriggerId": [
                     "174"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -9121,9 +9353,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602983",
+                "fingerprint": "1798558619502",
                 "firingTriggerId": [
                     "353"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -9178,9 +9415,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602983",
+                "fingerprint": "1798558619551",
                 "firingTriggerId": [
                     "355"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -9280,9 +9522,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602984",
+                "fingerprint": "1798558619655",
                 "firingTriggerId": [
                     "132"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -9367,9 +9614,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602984",
+                "fingerprint": "1798558619660",
                 "firingTriggerId": [
                     "128"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -9514,9 +9766,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602984",
+                "fingerprint": "1798558619655",
                 "firingTriggerId": [
                     "359"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -9601,9 +9858,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602984",
+                "fingerprint": "1798558619661",
                 "firingTriggerId": [
                     "301"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -9703,9 +9965,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602985",
+                "fingerprint": "1798558619498",
                 "firingTriggerId": [
                     "350"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -9790,9 +10057,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602985",
+                "fingerprint": "1798558619550",
                 "firingTriggerId": [
                     "365"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -9877,9 +10149,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602985",
+                "fingerprint": "1798558619498",
                 "firingTriggerId": [
                     "208"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -9994,9 +10271,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602985",
+                "fingerprint": "1798558619503",
                 "firingTriggerId": [
                     "317"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -10066,9 +10348,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602986",
+                "fingerprint": "1798558619548",
                 "firingTriggerId": [
                     "120"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -10153,9 +10440,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602986",
+                "fingerprint": "1798558619528",
                 "firingTriggerId": [
                     "372"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -10270,9 +10562,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264602986",
+                "fingerprint": "1798558619552",
                 "firingTriggerId": [
                     "376"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -10357,9 +10654,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603058",
+                "fingerprint": "1798558619654",
                 "firingTriggerId": [
                     "378"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -10429,9 +10731,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603058",
+                "fingerprint": "1798558619646",
                 "firingTriggerId": [
                     "140"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -10576,9 +10883,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603059",
+                "fingerprint": "1798558619498",
                 "firingTriggerId": [
                     "299"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -10678,9 +10990,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603059",
+                "fingerprint": "1798558619657",
                 "firingTriggerId": [
                     "288"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -10750,9 +11067,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603059",
+                "fingerprint": "1798558619501",
                 "firingTriggerId": [
                     "315"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -10897,9 +11219,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603059",
+                "fingerprint": "1798558619657",
                 "firingTriggerId": [
                     "314"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -10954,9 +11281,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603059",
+                "fingerprint": "1798558619550",
                 "firingTriggerId": [
                     "289"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -11026,9 +11358,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603060",
+                "fingerprint": "1798558619650",
                 "firingTriggerId": [
                     "262"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -11113,9 +11450,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603060",
+                "fingerprint": "1798558619660",
                 "firingTriggerId": [
                     "300"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -11200,9 +11542,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603060",
+                "fingerprint": "1798558619503",
                 "firingTriggerId": [
                     "131"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -11272,9 +11619,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603060",
+                "fingerprint": "1798558619504",
                 "firingTriggerId": [
                     "105"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -11344,9 +11696,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603060",
+                "fingerprint": "1798558619506",
                 "firingTriggerId": [
                     "309"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -11431,9 +11788,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603060",
+                "fingerprint": "1798558619504",
                 "firingTriggerId": [
                     "393"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -11518,9 +11880,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603060",
+                "fingerprint": "1798558619505",
                 "firingTriggerId": [
                     "280"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -11590,9 +11957,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603060",
+                "fingerprint": "1798558619647",
                 "firingTriggerId": [
                     "291"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -11662,9 +12034,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603060",
+                "fingerprint": "1798558619499",
                 "firingTriggerId": [
                     "121"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -11749,9 +12126,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603061",
+                "fingerprint": "1798558619657",
                 "firingTriggerId": [
                     "276"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -11866,9 +12248,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603061",
+                "fingerprint": "1798558619500",
                 "firingTriggerId": [
                     "203"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -11998,9 +12385,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603061",
+                "fingerprint": "1798558619656",
                 "firingTriggerId": [
                     "202"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -12055,9 +12447,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603061",
+                "fingerprint": "1798558619648",
                 "firingTriggerId": [
                     "396"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -12157,9 +12554,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603061",
+                "fingerprint": "1798558619650",
                 "firingTriggerId": [
                     "351"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -12244,9 +12646,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603061",
+                "fingerprint": "1798558619659",
                 "firingTriggerId": [
                     "332"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -12361,9 +12768,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603061",
+                "fingerprint": "1798558619655",
                 "firingTriggerId": [
                     "411"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -12448,9 +12860,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603062",
+                "fingerprint": "1798558619656",
                 "firingTriggerId": [
                     "413"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -12610,9 +13027,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603062",
+                "fingerprint": "1798558619648",
                 "firingTriggerId": [
                     "415"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -12697,9 +13119,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603062",
+                "fingerprint": "1798558619550",
                 "firingTriggerId": [
                     "381"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -12784,9 +13211,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603062",
+                "fingerprint": "1798558619499",
                 "firingTriggerId": [
                     "129"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -12871,9 +13303,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603062",
+                "fingerprint": "1798558619499",
                 "firingTriggerId": [
                     "217"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -12943,9 +13380,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603062",
+                "fingerprint": "1798558619551",
                 "firingTriggerId": [
                     "417"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -13015,9 +13457,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603062",
+                "fingerprint": "1798558619653",
                 "firingTriggerId": [
                     "398"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -13087,9 +13534,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603063",
+                "fingerprint": "1798558619658",
                 "firingTriggerId": [
                     "409"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -13159,9 +13611,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603063",
+                "fingerprint": "1798558619502",
                 "firingTriggerId": [
                     "295"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -13246,9 +13703,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794264603063",
+                "fingerprint": "1798558619500",
                 "firingTriggerId": [
                     "327"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -13287,9 +13749,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794765879389",
+                "fingerprint": "1798558619656",
                 "firingTriggerId": [
                     "426"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -13318,9 +13785,14 @@
                         "value": "false"
                     }
                 ],
-                "fingerprint": "1794765879389",
+                "fingerprint": "1798558619735",
                 "firingTriggerId": [
                     "429"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -13359,9 +13831,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1794765879389",
+                "fingerprint": "1798558619526",
                 "firingTriggerId": [
                     "429"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -13390,9 +13867,14 @@
                         "value": "false"
                     }
                 ],
-                "fingerprint": "1794765879390",
+                "fingerprint": "1798558619736",
                 "firingTriggerId": [
                     "426"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -13462,9 +13944,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1795024854440",
+                "fingerprint": "1798558619661",
                 "firingTriggerId": [
                     "434"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -13519,9 +14006,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1795024854440",
+                "fingerprint": "1798558619648",
                 "firingTriggerId": [
                     "436"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -13591,9 +14083,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1795024854440",
+                "fingerprint": "1798558619499",
                 "firingTriggerId": [
                     "438"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -13663,9 +14160,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1795024854440",
+                "fingerprint": "1798558619652",
                 "firingTriggerId": [
                     "440"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -13720,9 +14222,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1795298984899",
+                "fingerprint": "1798558619500",
                 "firingTriggerId": [
                     "443"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -13792,9 +14299,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1795298984900",
+                "fingerprint": "1798558619650",
                 "firingTriggerId": [
                     "445"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -13864,9 +14376,14 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1795298984900",
+                "fingerprint": "1798558619549",
                 "firingTriggerId": [
                     "447"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -13936,9 +14453,518 @@
                         "value": "G-40ZLLXSRFY"
                     }
                 ],
-                "fingerprint": "1795298984900",
+                "fingerprint": "1798558619551",
                 "firingTriggerId": [
                     "449"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
+                ],
+                "tagFiringOption": "ONCE_PER_EVENT",
+                "monitoringMetadata": {
+                    "type": "MAP"
+                },
+                "consentSettings": {
+                    "consentStatus": "NOT_SET"
+                }
+            },
+            {
+                "accountId": "6376638087",
+                "containerId": "264013397",
+                "tagId": "462",
+                "name": "GA4 — engaged_10s",
+                "type": "gaawe",
+                "notes": "פעם אחת אחרי 10 שניות גלויות. פרמטר page_path בלבד, בלי שאילתה ובלי שם, טלפון או אימייל. נחסם מחוץ לאתר החי כמו שאר התגיות.",
+                "parameter": [
+                    {
+                        "type": "BOOLEAN",
+                        "key": "sendEcommerceData",
+                        "value": "false"
+                    },
+                    {
+                        "type": "LIST",
+                        "key": "eventSettingsTable",
+                        "list": [
+                            {
+                                "type": "MAP",
+                                "map": [
+                                    {
+                                        "type": "TEMPLATE",
+                                        "key": "parameter",
+                                        "value": "page_path"
+                                    },
+                                    {
+                                        "type": "TEMPLATE",
+                                        "key": "parameterValue",
+                                        "value": "{{DLV - page_path}}"
+                                    }
+                                ]
+                            }
+                        ]
+                    },
+                    {
+                        "type": "TEMPLATE",
+                        "key": "eventName",
+                        "value": "engaged_10s"
+                    },
+                    {
+                        "type": "TEMPLATE",
+                        "key": "measurementIdOverride",
+                        "value": "G-40ZLLXSRFY"
+                    }
+                ],
+                "fingerprint": "1798558619411",
+                "firingTriggerId": [
+                    "461"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
+                ],
+                "tagFiringOption": "ONCE_PER_EVENT",
+                "monitoringMetadata": {
+                    "type": "MAP"
+                },
+                "consentSettings": {
+                    "consentStatus": "NOT_SET"
+                }
+            },
+            {
+                "accountId": "6376638087",
+                "containerId": "264013397",
+                "tagId": "465",
+                "name": "Ads — conversion generate_lead",
+                "type": "awct",
+                "notes": "להפעיל רק אם עוברים מייבוא GA4 לתגית מקומית, ואז להוריד את המרת GA4 למשנית. עד אז נשארת מושהית: המרת הליד ב-Google Ads היא ייבוא מ-GA4.",
+                "parameter": [
+                    {
+                        "type": "BOOLEAN",
+                        "key": "enableNewCustomerReporting",
+                        "value": "false"
+                    },
+                    {
+                        "type": "BOOLEAN",
+                        "key": "enableConversionLinker",
+                        "value": "true"
+                    },
+                    {
+                        "type": "TEMPLATE",
+                        "key": "orderId",
+                        "value": "{{DLV - event_id}}"
+                    },
+                    {
+                        "type": "BOOLEAN",
+                        "key": "enableProductReporting",
+                        "value": "false"
+                    },
+                    {
+                        "type": "BOOLEAN",
+                        "key": "enableEnhancedConversion",
+                        "value": "false"
+                    },
+                    {
+                        "type": "TEMPLATE",
+                        "key": "conversionCookiePrefix",
+                        "value": "_gcl"
+                    },
+                    {
+                        "type": "BOOLEAN",
+                        "key": "enableShippingData",
+                        "value": "false"
+                    },
+                    {
+                        "type": "TEMPLATE",
+                        "key": "conversionId",
+                        "value": "0"
+                    },
+                    {
+                        "type": "TEMPLATE",
+                        "key": "conversionLabel",
+                        "value": "REPLACE_ME"
+                    },
+                    {
+                        "type": "BOOLEAN",
+                        "key": "rdp",
+                        "value": "false"
+                    }
+                ],
+                "fingerprint": "1798559012985",
+                "firingTriggerId": [
+                    "10"
+                ],
+                "blockingTriggerId": [
+                    "464",
+                    "457",
+                    "459",
+                    "458"
+                ],
+                "tagFiringOption": "ONCE_PER_EVENT",
+                "paused": true,
+                "monitoringMetadata": {
+                    "type": "MAP"
+                },
+                "consentSettings": {
+                    "consentStatus": "NOT_SET"
+                }
+            },
+            {
+                "accountId": "6376638087",
+                "containerId": "264013397",
+                "tagId": "470",
+                "name": "GA4 — sign_up",
+                "type": "gaawe",
+                "notes": "הרשמת משרד שהשרת אישר, בשני המסלולים (signup_path). לא לסמן כהמרה ראשית ב-Google Ads דרך ייבוא מ-GA4: להרשמה יש תגית Ads מקומית.",
+                "parameter": [
+                    {
+                        "type": "BOOLEAN",
+                        "key": "sendEcommerceData",
+                        "value": "false"
+                    },
+                    {
+                        "type": "LIST",
+                        "key": "eventSettingsTable",
+                        "list": [
+                            {
+                                "type": "MAP",
+                                "map": [
+                                    {
+                                        "type": "TEMPLATE",
+                                        "key": "parameter",
+                                        "value": "method"
+                                    },
+                                    {
+                                        "type": "TEMPLATE",
+                                        "key": "parameterValue",
+                                        "value": "{{DLV - method}}"
+                                    }
+                                ]
+                            },
+                            {
+                                "type": "MAP",
+                                "map": [
+                                    {
+                                        "type": "TEMPLATE",
+                                        "key": "parameter",
+                                        "value": "page_type"
+                                    },
+                                    {
+                                        "type": "TEMPLATE",
+                                        "key": "parameterValue",
+                                        "value": "{{DLV - page_type}}"
+                                    }
+                                ]
+                            },
+                            {
+                                "type": "MAP",
+                                "map": [
+                                    {
+                                        "type": "TEMPLATE",
+                                        "key": "parameter",
+                                        "value": "role"
+                                    },
+                                    {
+                                        "type": "TEMPLATE",
+                                        "key": "parameterValue",
+                                        "value": "{{DLV - role}}"
+                                    }
+                                ]
+                            },
+                            {
+                                "type": "MAP",
+                                "map": [
+                                    {
+                                        "type": "TEMPLATE",
+                                        "key": "parameter",
+                                        "value": "signup_path"
+                                    },
+                                    {
+                                        "type": "TEMPLATE",
+                                        "key": "parameterValue",
+                                        "value": "{{DLV - signup_path}}"
+                                    }
+                                ]
+                            }
+                        ]
+                    },
+                    {
+                        "type": "TEMPLATE",
+                        "key": "eventName",
+                        "value": "sign_up"
+                    },
+                    {
+                        "type": "TEMPLATE",
+                        "key": "measurementIdOverride",
+                        "value": "G-40ZLLXSRFY"
+                    }
+                ],
+                "fingerprint": "1798559012986",
+                "firingTriggerId": [
+                    "469"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
+                ],
+                "tagFiringOption": "ONCE_PER_EVENT",
+                "monitoringMetadata": {
+                    "type": "MAP"
+                },
+                "consentSettings": {
+                    "consentStatus": "NOT_SET"
+                }
+            },
+            {
+                "accountId": "6376638087",
+                "containerId": "264013397",
+                "tagId": "471",
+                "name": "meta pixel completeregistration",
+                "type": "html",
+                "notes": "פיקסל Meta: CompleteRegistration על הרשמת משרד (sign_up), בשני המסלולים. eventID הוא event_id. בלי value ובלי פרטים אישיים. לא לחבר ל-pro_signup_complete.",
+                "parameter": [
+                    {
+                        "type": "TEMPLATE",
+                        "key": "html",
+                        "value": "<script>\nif (window.fbq) {\n  var shukRegId = '{{DLV - event_id}}';\n  fbq('track', 'CompleteRegistration', {\n    content_name: 'broker_signup',\n    status: true\n  }, shukRegId && shukRegId !== 'undefined' ? { eventID: shukRegId } : {});\n}\n</script>"
+                    },
+                    {
+                        "type": "BOOLEAN",
+                        "key": "supportDocumentWrite",
+                        "value": "false"
+                    }
+                ],
+                "fingerprint": "1798559012986",
+                "firingTriggerId": [
+                    "469"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
+                ],
+                "tagFiringOption": "ONCE_PER_EVENT",
+                "monitoringMetadata": {
+                    "type": "MAP"
+                },
+                "consentSettings": {
+                    "consentStatus": "NOT_SET"
+                }
+            },
+            {
+                "accountId": "6376638087",
+                "containerId": "264013397",
+                "tagId": "472",
+                "name": "Ads — conversion sign_up",
+                "type": "awct",
+                "notes": "המרת Google Ads להרשמת משרד, עם orderId=event_id למניעת ספירה כפולה. נכנסת מושהית: ממלאים Conversion ID ו-Label ורק אז מסירים את ההשהיה. לא לייבא את sign_up מ-GA4 כהמרה ראשית.",
+                "parameter": [
+                    {
+                        "type": "BOOLEAN",
+                        "key": "enableNewCustomerReporting",
+                        "value": "false"
+                    },
+                    {
+                        "type": "BOOLEAN",
+                        "key": "enableConversionLinker",
+                        "value": "true"
+                    },
+                    {
+                        "type": "TEMPLATE",
+                        "key": "orderId",
+                        "value": "{{DLV - event_id}}"
+                    },
+                    {
+                        "type": "BOOLEAN",
+                        "key": "enableProductReporting",
+                        "value": "false"
+                    },
+                    {
+                        "type": "BOOLEAN",
+                        "key": "enableEnhancedConversion",
+                        "value": "false"
+                    },
+                    {
+                        "type": "TEMPLATE",
+                        "key": "conversionCookiePrefix",
+                        "value": "_gcl"
+                    },
+                    {
+                        "type": "BOOLEAN",
+                        "key": "enableShippingData",
+                        "value": "false"
+                    },
+                    {
+                        "type": "TEMPLATE",
+                        "key": "conversionId",
+                        "value": "0"
+                    },
+                    {
+                        "type": "TEMPLATE",
+                        "key": "conversionLabel",
+                        "value": "REPLACE_ME"
+                    },
+                    {
+                        "type": "BOOLEAN",
+                        "key": "rdp",
+                        "value": "false"
+                    }
+                ],
+                "fingerprint": "1798559012986",
+                "firingTriggerId": [
+                    "469"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
+                ],
+                "tagFiringOption": "ONCE_PER_EVENT",
+                "paused": true,
+                "monitoringMetadata": {
+                    "type": "MAP"
+                },
+                "consentSettings": {
+                    "consentStatus": "NOT_SET"
+                }
+            },
+            {
+                "accountId": "6376638087",
+                "containerId": "264013397",
+                "tagId": "474",
+                "name": "GA4 — onboarding_step",
+                "type": "gaawe",
+                "notes": "משפך ההצטרפות של יועצי נדל״ן: step = signup_start / signup_account / license_checked / gabriela_screen / signup_login_done / invite_sent / invite_opened / invite_phone_sent / phone_signin_start / phone_signin_done / invite_joined. בלי פרטים אישיים. docs/onboarding-redesign.md",
+                "parameter": [
+                    {
+                        "type": "BOOLEAN",
+                        "key": "sendEcommerceData",
+                        "value": "false"
+                    },
+                    {
+                        "type": "LIST",
+                        "key": "eventSettingsTable",
+                        "list": [
+                            {
+                                "type": "MAP",
+                                "map": [
+                                    {
+                                        "type": "TEMPLATE",
+                                        "key": "parameter",
+                                        "value": "step"
+                                    },
+                                    {
+                                        "type": "TEMPLATE",
+                                        "key": "parameterValue",
+                                        "value": "{{DLV - step}}"
+                                    }
+                                ]
+                            },
+                            {
+                                "type": "MAP",
+                                "map": [
+                                    {
+                                        "type": "TEMPLATE",
+                                        "key": "parameter",
+                                        "value": "result"
+                                    },
+                                    {
+                                        "type": "TEMPLATE",
+                                        "key": "parameterValue",
+                                        "value": "{{DLV - result}}"
+                                    }
+                                ]
+                            },
+                            {
+                                "type": "MAP",
+                                "map": [
+                                    {
+                                        "type": "TEMPLATE",
+                                        "key": "parameter",
+                                        "value": "signup_path"
+                                    },
+                                    {
+                                        "type": "TEMPLATE",
+                                        "key": "parameterValue",
+                                        "value": "{{DLV - signup_path}}"
+                                    }
+                                ]
+                            },
+                            {
+                                "type": "MAP",
+                                "map": [
+                                    {
+                                        "type": "TEMPLATE",
+                                        "key": "parameter",
+                                        "value": "page_type"
+                                    },
+                                    {
+                                        "type": "TEMPLATE",
+                                        "key": "parameterValue",
+                                        "value": "{{DLV - page_type}}"
+                                    }
+                                ]
+                            }
+                        ]
+                    },
+                    {
+                        "type": "TEMPLATE",
+                        "key": "eventName",
+                        "value": "onboarding_step"
+                    },
+                    {
+                        "type": "TEMPLATE",
+                        "key": "measurementIdOverride",
+                        "value": "G-40ZLLXSRFY"
+                    }
+                ],
+                "fingerprint": "1798559012986",
+                "firingTriggerId": [
+                    "473"
+                ],
+                "blockingTriggerId": [
+                    "457",
+                    "459",
+                    "458"
+                ],
+                "tagFiringOption": "ONCE_PER_EVENT",
+                "monitoringMetadata": {
+                    "type": "MAP"
+                },
+                "consentSettings": {
+                    "consentStatus": "NOT_SET"
+                }
+            },
+            {
+                "accountId": "6376638087",
+                "containerId": "264013397",
+                "tagId": "475",
+                "name": "meta pixel lead",
+                "type": "html",
+                "notes": "פיקסל Meta: Lead על כל טופס שהשרת אישר (generate_lead), חוץ מכפילות. content_name הוא מזהה הטופס, eventID הוא event_id. בלי value ובלי פרטים אישיים.",
+                "parameter": [
+                    {
+                        "type": "TEMPLATE",
+                        "key": "html",
+                        "value": "<script>\nif (window.fbq) {\n  var shukLeadId = '{{DLV - event_id}}';\n  fbq('track', 'Lead', {\n    content_name: '{{DLV - form_id}}'\n  }, shukLeadId && shukLeadId !== 'undefined' ? { eventID: shukLeadId } : {});\n}\n</script>"
+                    },
+                    {
+                        "type": "BOOLEAN",
+                        "key": "supportDocumentWrite",
+                        "value": "false"
+                    }
+                ],
+                "fingerprint": "1798559012986",
+                "firingTriggerId": [
+                    "10"
+                ],
+                "blockingTriggerId": [
+                    "464",
+                    "457",
+                    "459",
+                    "458"
                 ],
                 "tagFiringOption": "ONCE_PER_EVENT",
                 "monitoringMetadata": {
@@ -14524,106 +15550,6 @@
                     }
                 ],
                 "fingerprint": "1792836795354"
-            },
-            {
-                "accountId": "6376638087",
-                "containerId": "264013397",
-                "triggerId": "80",
-                "name": "CE — profile_nudge_later",
-                "type": "CUSTOM_EVENT",
-                "customEventFilter": [
-                    {
-                        "type": "EQUALS",
-                        "parameter": [
-                            {
-                                "type": "TEMPLATE",
-                                "key": "arg0",
-                                "value": "{{_event}}"
-                            },
-                            {
-                                "type": "TEMPLATE",
-                                "key": "arg1",
-                                "value": "profile_nudge_later"
-                            }
-                        ]
-                    }
-                ],
-                "fingerprint": "1792964195972"
-            },
-            {
-                "accountId": "6376638087",
-                "containerId": "264013397",
-                "triggerId": "81",
-                "name": "CE — profile_nudge_shown",
-                "type": "CUSTOM_EVENT",
-                "customEventFilter": [
-                    {
-                        "type": "EQUALS",
-                        "parameter": [
-                            {
-                                "type": "TEMPLATE",
-                                "key": "arg0",
-                                "value": "{{_event}}"
-                            },
-                            {
-                                "type": "TEMPLATE",
-                                "key": "arg1",
-                                "value": "profile_nudge_shown"
-                            }
-                        ]
-                    }
-                ],
-                "fingerprint": "1792964195972"
-            },
-            {
-                "accountId": "6376638087",
-                "containerId": "264013397",
-                "triggerId": "83",
-                "name": "CE — profile_nudge_completed_click",
-                "type": "CUSTOM_EVENT",
-                "customEventFilter": [
-                    {
-                        "type": "EQUALS",
-                        "parameter": [
-                            {
-                                "type": "TEMPLATE",
-                                "key": "arg0",
-                                "value": "{{_event}}"
-                            },
-                            {
-                                "type": "TEMPLATE",
-                                "key": "arg1",
-                                "value": "profile_nudge_completed_click"
-                            }
-                        ]
-                    }
-                ],
-                "fingerprint": "1792964195972"
-            },
-            {
-                "accountId": "6376638087",
-                "containerId": "264013397",
-                "triggerId": "85",
-                "name": "CE — profile_nudge_dismissed",
-                "type": "CUSTOM_EVENT",
-                "customEventFilter": [
-                    {
-                        "type": "EQUALS",
-                        "parameter": [
-                            {
-                                "type": "TEMPLATE",
-                                "key": "arg0",
-                                "value": "{{_event}}"
-                            },
-                            {
-                                "type": "TEMPLATE",
-                                "key": "arg1",
-                                "value": "profile_nudge_dismissed"
-                            }
-                        ]
-                    }
-                ],
-                "fingerprint": "1792964195972"
             },
             {
                 "accountId": "6376638087",
@@ -17974,6 +18900,250 @@
                     }
                 ],
                 "fingerprint": "1795298984900"
+            },
+            {
+                "accountId": "6376638087",
+                "containerId": "264013397",
+                "triggerId": "457",
+                "name": "BLOCK — not production host",
+                "type": "CUSTOM_EVENT",
+                "customEventFilter": [
+                    {
+                        "type": "MATCH_REGEX",
+                        "parameter": [
+                            {
+                                "type": "TEMPLATE",
+                                "key": "arg0",
+                                "value": "{{_event}}"
+                            },
+                            {
+                                "type": "TEMPLATE",
+                                "key": "arg1",
+                                "value": ".*"
+                            }
+                        ]
+                    }
+                ],
+                "filter": [
+                    {
+                        "type": "MATCH_REGEX",
+                        "parameter": [
+                            {
+                                "type": "TEMPLATE",
+                                "key": "arg0",
+                                "value": "{{Page Hostname}}"
+                            },
+                            {
+                                "type": "TEMPLATE",
+                                "key": "arg1",
+                                "value": "^(www\\.)?shuknadlan\\.co\\.il$"
+                            },
+                            {
+                                "type": "BOOLEAN",
+                                "key": "ignore_case",
+                                "value": "true"
+                            },
+                            {
+                                "type": "BOOLEAN",
+                                "key": "negate",
+                                "value": "true"
+                            }
+                        ]
+                    }
+                ],
+                "fingerprint": "1798558619410",
+                "notes": "חוסם את התגית כשהדף אינו על shuknadlan.co.il או www.shuknadlan.co.il (תצוגת Netlify, localhost). על האתר החי התנאי שקרי והתגית נורית כרגיל."
+            },
+            {
+                "accountId": "6376638087",
+                "containerId": "264013397",
+                "triggerId": "458",
+                "name": "BLOCK — not production host init",
+                "type": "INIT",
+                "filter": [
+                    {
+                        "type": "MATCH_REGEX",
+                        "parameter": [
+                            {
+                                "type": "TEMPLATE",
+                                "key": "arg0",
+                                "value": "{{Page Hostname}}"
+                            },
+                            {
+                                "type": "TEMPLATE",
+                                "key": "arg1",
+                                "value": "^(www\\.)?shuknadlan\\.co\\.il$"
+                            },
+                            {
+                                "type": "BOOLEAN",
+                                "key": "ignore_case",
+                                "value": "true"
+                            },
+                            {
+                                "type": "BOOLEAN",
+                                "key": "negate",
+                                "value": "true"
+                            }
+                        ]
+                    }
+                ],
+                "fingerprint": "1798558619411",
+                "notes": "חוסם את התגית כשהדף אינו על shuknadlan.co.il או www.shuknadlan.co.il (תצוגת Netlify, localhost). על האתר החי התנאי שקרי והתגית נורית כרגיל."
+            },
+            {
+                "accountId": "6376638087",
+                "containerId": "264013397",
+                "triggerId": "459",
+                "name": "BLOCK — not production host pageview",
+                "type": "PAGEVIEW",
+                "filter": [
+                    {
+                        "type": "MATCH_REGEX",
+                        "parameter": [
+                            {
+                                "type": "TEMPLATE",
+                                "key": "arg0",
+                                "value": "{{Page Hostname}}"
+                            },
+                            {
+                                "type": "TEMPLATE",
+                                "key": "arg1",
+                                "value": "^(www\\.)?shuknadlan\\.co\\.il$"
+                            },
+                            {
+                                "type": "BOOLEAN",
+                                "key": "ignore_case",
+                                "value": "true"
+                            },
+                            {
+                                "type": "BOOLEAN",
+                                "key": "negate",
+                                "value": "true"
+                            }
+                        ]
+                    }
+                ],
+                "fingerprint": "1798558619411",
+                "notes": "חוסם את התגית כשהדף אינו על shuknadlan.co.il או www.shuknadlan.co.il (תצוגת Netlify, localhost). על האתר החי התנאי שקרי והתגית נורית כרגיל."
+            },
+            {
+                "accountId": "6376638087",
+                "containerId": "264013397",
+                "triggerId": "461",
+                "name": "CE — engaged_10s",
+                "type": "CUSTOM_EVENT",
+                "customEventFilter": [
+                    {
+                        "type": "EQUALS",
+                        "parameter": [
+                            {
+                                "type": "TEMPLATE",
+                                "key": "arg0",
+                                "value": "{{_event}}"
+                            },
+                            {
+                                "type": "TEMPLATE",
+                                "key": "arg1",
+                                "value": "engaged_10s"
+                            }
+                        ]
+                    }
+                ],
+                "fingerprint": "1798558619411",
+                "notes": "10 שניות מצטברות שהדף גלוי. הקוד דוחף רק מ-/agency-signup."
+            },
+            {
+                "accountId": "6376638087",
+                "containerId": "264013397",
+                "triggerId": "464",
+                "name": "BLOCK — is_duplicate",
+                "type": "CUSTOM_EVENT",
+                "customEventFilter": [
+                    {
+                        "type": "MATCH_REGEX",
+                        "parameter": [
+                            {
+                                "type": "TEMPLATE",
+                                "key": "arg0",
+                                "value": "{{_event}}"
+                            },
+                            {
+                                "type": "TEMPLATE",
+                                "key": "arg1",
+                                "value": ".*"
+                            }
+                        ]
+                    }
+                ],
+                "filter": [
+                    {
+                        "type": "EQUALS",
+                        "parameter": [
+                            {
+                                "type": "TEMPLATE",
+                                "key": "arg0",
+                                "value": "{{DLV - is_duplicate}}"
+                            },
+                            {
+                                "type": "TEMPLATE",
+                                "key": "arg1",
+                                "value": "true"
+                            }
+                        ]
+                    }
+                ],
+                "fingerprint": "1798559012985",
+                "notes": "חוסם: פנייה שהשרת סימן ככפילות (is_duplicate=true) אינה ליד חדש."
+            },
+            {
+                "accountId": "6376638087",
+                "containerId": "264013397",
+                "triggerId": "469",
+                "name": "CE — sign_up",
+                "type": "CUSTOM_EVENT",
+                "customEventFilter": [
+                    {
+                        "type": "EQUALS",
+                        "parameter": [
+                            {
+                                "type": "TEMPLATE",
+                                "key": "arg0",
+                                "value": "{{_event}}"
+                            },
+                            {
+                                "type": "TEMPLATE",
+                                "key": "arg1",
+                                "value": "sign_up"
+                            }
+                        ]
+                    }
+                ],
+                "fingerprint": "1798559012986"
+            },
+            {
+                "accountId": "6376638087",
+                "containerId": "264013397",
+                "triggerId": "473",
+                "name": "CE — onboarding_step",
+                "type": "CUSTOM_EVENT",
+                "customEventFilter": [
+                    {
+                        "type": "EQUALS",
+                        "parameter": [
+                            {
+                                "type": "TEMPLATE",
+                                "key": "arg0",
+                                "value": "{{_event}}"
+                            },
+                            {
+                                "type": "TEMPLATE",
+                                "key": "arg1",
+                                "value": "onboarding_step"
+                            }
+                        ]
+                    }
+                ],
+                "fingerprint": "1798559012986"
             }
         ],
         "variable": [
@@ -21141,6 +22311,136 @@
                 ],
                 "fingerprint": "1795303705475",
                 "formatValue": {}
+            },
+            {
+                "accountId": "6376638087",
+                "containerId": "264013397",
+                "variableId": "460",
+                "name": "DLV - page_path",
+                "type": "v",
+                "parameter": [
+                    {
+                        "type": "INTEGER",
+                        "key": "dataLayerVersion",
+                        "value": "2"
+                    },
+                    {
+                        "type": "BOOLEAN",
+                        "key": "setDefaultValue",
+                        "value": "false"
+                    },
+                    {
+                        "type": "TEMPLATE",
+                        "key": "name",
+                        "value": "page_path"
+                    }
+                ],
+                "fingerprint": "1798558619411",
+                "formatValue": {}
+            },
+            {
+                "accountId": "6376638087",
+                "containerId": "264013397",
+                "variableId": "463",
+                "name": "DLV - event_id",
+                "type": "v",
+                "parameter": [
+                    {
+                        "type": "INTEGER",
+                        "key": "dataLayerVersion",
+                        "value": "2"
+                    },
+                    {
+                        "type": "BOOLEAN",
+                        "key": "setDefaultValue",
+                        "value": "false"
+                    },
+                    {
+                        "type": "TEMPLATE",
+                        "key": "name",
+                        "value": "event_id"
+                    }
+                ],
+                "fingerprint": "1798559012984",
+                "formatValue": {}
+            },
+            {
+                "accountId": "6376638087",
+                "containerId": "264013397",
+                "variableId": "466",
+                "name": "DLV - step",
+                "type": "v",
+                "parameter": [
+                    {
+                        "type": "INTEGER",
+                        "key": "dataLayerVersion",
+                        "value": "2"
+                    },
+                    {
+                        "type": "BOOLEAN",
+                        "key": "setDefaultValue",
+                        "value": "false"
+                    },
+                    {
+                        "type": "TEMPLATE",
+                        "key": "name",
+                        "value": "step"
+                    }
+                ],
+                "fingerprint": "1798559012985",
+                "formatValue": {}
+            },
+            {
+                "accountId": "6376638087",
+                "containerId": "264013397",
+                "variableId": "467",
+                "name": "DLV - signup_path",
+                "type": "v",
+                "parameter": [
+                    {
+                        "type": "INTEGER",
+                        "key": "dataLayerVersion",
+                        "value": "2"
+                    },
+                    {
+                        "type": "BOOLEAN",
+                        "key": "setDefaultValue",
+                        "value": "false"
+                    },
+                    {
+                        "type": "TEMPLATE",
+                        "key": "name",
+                        "value": "signup_path"
+                    }
+                ],
+                "fingerprint": "1798559012986",
+                "formatValue": {}
+            },
+            {
+                "accountId": "6376638087",
+                "containerId": "264013397",
+                "variableId": "468",
+                "name": "DLV - role",
+                "type": "v",
+                "parameter": [
+                    {
+                        "type": "INTEGER",
+                        "key": "dataLayerVersion",
+                        "value": "2"
+                    },
+                    {
+                        "type": "BOOLEAN",
+                        "key": "setDefaultValue",
+                        "value": "false"
+                    },
+                    {
+                        "type": "TEMPLATE",
+                        "key": "name",
+                        "value": "role"
+                    }
+                ],
+                "fingerprint": "1798559012986",
+                "formatValue": {}
             }
         ],
         "builtInVariable": [
@@ -21163,7 +22463,7 @@
                 "name": "Page Path"
             }
         ],
-        "fingerprint": "1795303939470",
-        "tagManagerUrl": "https://tagmanager.google.com/#/versions/accounts/6376638087/containers/264013397/versions/23?apiLink=version"
+        "fingerprint": "1798560750624",
+        "tagManagerUrl": "https://tagmanager.google.com/#/versions/accounts/6376638087/containers/264013397/versions/25?apiLink=version"
     }
 }
