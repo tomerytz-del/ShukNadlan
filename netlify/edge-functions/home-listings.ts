@@ -19,6 +19,7 @@
 import type { Config, Context } from "https://edge.netlify.com/v1/index.ts";
 import { HOME_VARY, setHomeCache, withHomeVary } from "./lib/page-cache.ts";
 import { registry, type Market } from "./lib/markets.ts";
+import { cityFilter } from "./lib/default-cities.ts";
 
 const SITE = "https://shuknadlan.co.il";
 const SUPABASE_URL = "https://obookujgolazrwycsiyn.supabase.co";
@@ -27,13 +28,6 @@ const FETCH_TIMEOUT_MS = 800;
 /* שני סבבים (ערי השוק, ואז הנכסים). התשובה נשמרת ב-CDN לשעה. */
 const MARKET_TIMEOUT_MS = 1500;
 const LIMIT = 12;
-
-/* עפולה, ואז יישובי afula-emek מ-assets/silo-render.js (עמק יזרעאל).
-   שאילתה אחת, בלי סבב נפרד אל market_cities_public. */
-const CITIES = [
-  "עפולה",
-  "אביטל", "אדירים", "אומן", "אחוזת ברק", "בית השיטה", "בלפוריה", "ברק", "גבע", "גבת", "גדיש", "גדעונה", "גזית", "גיניגר", "גן נר", "דבורה", "דברת", "היוגב", "חבר", "יזרעאל", "יעל", "יפעת", "כפר ברוך", "כפר גדעון", "כפר יחזקאל", "כפר תבור", "מבואות הגלבוע", "מגן שאול", "מולדת", "מזרע", "מיטב", "מיטל", "מלאה", "מרחביה (מושב)", "מרחביה (קיבוץ)", "נהלל", "נורית", "ניר יפה", "עין דור", "עין חרוד (איחוד)", "עין חרוד (מאוחד)", "פרזון", "רם-און", "רמת דוד", "רמת צבי", "שריד", "תל יוסף", "תל עדשים",
-];
 
 const NOT_CONTENT = new Set([
   "src", "fbclid", "gclid", "gbraid", "wbraid", "gad_source", "gad_campaignid", "msclkid", "ref",
@@ -92,11 +86,6 @@ function money(price: unknown, deal: unknown): string {
 function linkText(row: Row): string {
   const title = String(row.title || "נכס").replace(/\s+/g, " ").trim() || "נכס";
   return `${title} · ${money(row.price, row.deal_type)}`;
-}
-
-function cityFilter(): string {
-  const parts = CITIES.map((name) => `"${encodeURIComponent(name)}"`);
-  return `city=in.(${parts.join(",")})`;
 }
 
 async function latest(signal: AbortSignal, filter = cityFilter()): Promise<Row[] | undefined> {

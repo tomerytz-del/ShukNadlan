@@ -25,6 +25,9 @@ else location.replace(q==='0'?'/?beta=0':'/');})();</script>
 <script src="assets/likes-store.js"></script>
 <script src="assets/markets.js"></script>
 <script src="assets/city-context.js"></script>
+<!-- הכרטיס הראשון מהשרת: בוחר נכס ומתחיל את התמונה כבר כאן. swipe-first.ts, docs/swipe-mode.md -->
+<script src="assets/swipe-card.js"></script>
+<script src="assets/swipe-first.js"></script>
 <script src="assets/market-scope.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>גלישה בהחלקה | שוק נדל״ן</title>
@@ -121,6 +124,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       <span><kbd>→</kbd> שמירה</span><span><kbd>←</kbd> דילוג</span><span><kbd>↑</kbd> פרטים</span><span><kbd>רווח</kbd> תמונה</span>
     </div>
     <div class="sw-deck" id="swDeck" aria-live="polite"></div>
+    <script>if(window.SwipeFirst)SwipeFirst.paint();</script>
     <!-- ‏Variant C (טלפון): המסילה בצד שמאל, מחוץ לכרטיס - הקשה עליה לא מתחילה גרירה -->
     <div class="sw-rail" id="swRail" role="group" aria-label="פעולות לנכס">
       <button type="button" class="sw-rbtn" id="swRailLikes" aria-label="המועדפים">
