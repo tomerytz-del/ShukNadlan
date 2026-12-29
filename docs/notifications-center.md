@@ -571,7 +571,7 @@ Meta; ההחלטה התהפכה, וכל הסוכנים הקיימים הועבר
 הכפתור פותח חמש קבוצות. כל סוג ב-`notifications_type_check` נמצא
 ב-`notif_cadence_group_map` או ברשימת ההחרגה. סוג שנוסף בלי אחד מהם
 נופל ל-`system_mentor`, והבדיקה `notif_cadence_test` נכשלת על זה.
-מוחרגים מהתפריט ובלי שינוי בשליחה: `ops_alert`, `security_alert`,
+מוחרגים מהתפריט ובלי שינוי בשליחה: `passkey_added`, `ops_alert`, `security_alert`,
 `platform_signup`, `platform_upgrade`, `deal_sync_summary`,
 `deal_data_gap`, `review_alert`, `lead_unrouted`, `access_review`,
 `admin_overdue`, `market_nudge`, `budget_alert`, `improvement_suggestion`.

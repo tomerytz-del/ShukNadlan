@@ -31438,6 +31438,12 @@ const NOTIF_TYPES = [
   { type:'call_deleted_by_manager', tone:'', goto:'accLines', focus:'#callsBlock',
     title:'שיחה נמחקה על ידי מנהל/ת המשרד',
     sub:'כשמנהל/ת המשרד מוחק/ת שיחה מהמספר שלך, עם ההקלטה והתמלול.' },
+  /* מכשיר חדש הופעל לכניסה בטביעת אצבע (20280703090000). ‏when: אין מתג כיבוי, כי
+     מי שפרץ/ה לחשבון היה מכבה אותו. docs/passkey-login.md */
+  { type:'passkey_added',  tone:'alert',  goto:'accSecurity', focus:'#mfaSection',
+    title:'כניסה עם טביעת אצבע במכשיר חדש',
+    sub:'כשמפעילים בחשבון שלך כניסה עם טביעת אצבע או זיהוי פנים במכשיר חדש.',
+    when: ()=> false },
   { type:'lead_entered',   tone:'',       goto:'accLeads', focus:'#leadsList',
     title:'ליד שהוזן',
     sub:'אישור שליד שהזנת בגבריאלה (בוואטסאפ, במייל או מקובץ) נקלט ב"הלידים שלי".' },

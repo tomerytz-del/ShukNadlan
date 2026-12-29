@@ -9,12 +9,14 @@ on:
     paths:
       - "supabase/migrations/**"
       - "scripts/mfa_trusted_devices_test.py"
+      - "scripts/passkey_guard_test.py"
       - ".github/workflows/mfa_devices.yml"
   push:
     branches: [main]
     paths:
       - "supabase/migrations/**"
       - "scripts/mfa_trusted_devices_test.py"
+      - "scripts/passkey_guard_test.py"
       - ".github/workflows/mfa_devices.yml"
   workflow_dispatch:
 
@@ -39,3 +41,6 @@ jobs:
 
       - name: בדיקת מכשיר זכור
         run: python3 scripts/mfa_trusted_devices_test.py
+
+      - name: מפתחות כניסה (שינוי סיסמה והתראה)
+        run: python3 scripts/passkey_guard_test.py

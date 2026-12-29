@@ -71,7 +71,7 @@
   };
   // מפתח שהוסר מהחשבון ועדיין שמור במכשיר: השרת עשוי להחזיר כל אחד משני הקודים
   var REMOVED = ['webauthn_credential_not_found', 'webauthn_verification_failed'];
-  var REMOVED_TEXT = 'לא הצלחנו להיכנס כך. ייתכן שהמכשיר הזה הוסר מהחשבון: נכנסים בדרך אחרת, ומפעילים מחדש בהגדרות.';
+  var REMOVED_TEXT = 'לא הצלחנו להיכנס כך. ייתכן שהמכשיר הזה הוסר מהחשבון, או שהסיסמה הוחלפה מאז: נכנסים בדרך אחרת, ומפעילים מחדש בהגדרות.';
   function errorText(error) {
     return ERRORS[error && error.code] || (window.FriendlyError ? FriendlyError.text(error) : 'משהו השתבש. אפשר לנסות שוב.');
   }
@@ -107,7 +107,11 @@
         var res = await o.sb.auth.signInWithPasskey();
         if (res.error) throw res.error;
         setUsed(true);
-        await o.onSession(res.data.session);
+        // הכניסה עצמה הצליחה. כשל מכאן הוא בטעינת המערכת, ולא בטביעת האצבע
+        try { await o.onSession(res.data.session); } catch (err) {
+          console.error('post passkey sign-in load failed', err);
+          o.message('הכניסה הצליחה, אבל המערכת לא נטענה. כדאי לרענן את הדף.');
+        }
       } catch (err) {
         if (cancelled(err)) {
           o.message('הכניסה לא הושלמה. עוד לא הפעלתם טביעת אצבע לחשבון? נכנסים בדרך אחרת, ומפעילים אותה בהגדרות.');
@@ -170,7 +174,7 @@
     host.replaceChildren();
     host.hidden = false;
     host.appendChild(node(o.titleTag || 'p', 'כניסה עם טביעת אצבע או זיהוי פנים', '', o.titleClass));
-    host.appendChild(node('p', 'נכנסים בנגיעה אחת, בלי סיסמה. טביעת האצבע והפנים נשארות במכשיר ואינן מגיעות אלינו. מפעילים רק במכשיר שלכם: מי שיכול/ה לפתוח את הנעילה שלו יוכל/תוכל להיכנס. כל שאר דרכי הכניסה ממשיכות לעבוד.', soft));
+    host.appendChild(node('p', 'נכנסים בנגיעה אחת, בלי סיסמה. טביעת האצבע והפנים נשארות במכשיר ואינן מגיעות אלינו. מפעילים רק במכשיר שלכם: מי שיכול/ה לפתוח את הנעילה שלו יוכל/תוכל להיכנס. כל שאר דרכי הכניסה ממשיכות לעבוד. שינוי סיסמה מסיר את כל המכשירים שברשימה.', soft));
     var msg = node('p', note, 'margin:8px 0 0;font-size:.82rem;line-height:1.5;min-height:1.2em');
     msg.setAttribute('role', 'status');
 
