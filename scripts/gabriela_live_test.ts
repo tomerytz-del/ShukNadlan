@@ -1,6 +1,7 @@
 // השיחה החיה עם גבריאלה: node --experimental-strip-types scripts/gabriela_live_test.ts
 import { readFileSync } from "node:fs";
 import { actionsNote, asManyAsSaid, filesNote, knownNote, liveItems, openQuestion, pickCards, resumeNote, said, spokenFirst } from "../supabase/functions/gabriela-live-llm/items.ts";
+import { cmaCard, cmaMatches, cmaPlace } from "../supabase/functions/whatsapp-webhook/cma-live.ts";
 import { agendaCut } from "../supabase/functions/whatsapp-webhook/agenda-cut.ts";
 import { agendaCards, allClientsCard, clientCard, formCard, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard, totalsIn } from "../supabase/functions/whatsapp-webhook/live-screen.ts";
 import { agentToolMutates } from "../supabase/functions/whatsapp-webhook/lookup_turn.ts";
@@ -58,19 +59,20 @@ eq("צורת החלק", JSON.parse(chunk("a", "m", { content: "x" }).slice(6)).c
 
 const src = readFileSync("supabase/functions/gabriela-live-llm/index.ts", "utf8");
 const agent = readFileSync("supabase/functions/whatsapp-webhook/agent.ts", "utf8");
+const cmaLive = readFileSync("supabase/functions/whatsapp-webhook/cma-live.ts", "utf8");
 const lookup = readFileSync("supabase/functions/whatsapp-webhook/lookup_turn.ts", "utf8");
 const mutating = lookup.slice(lookup.indexOf("const MUTATING_TOOLS"), lookup.indexOf("]);", lookup.indexOf("const MUTATING_TOOLS")));
 eq("נמצאה רשימת כלי הכתיבה", mutating.length > 100, true);
 for (const t of LIVE_READS) {
-  eq(`${t} קיים`, t === OPEN_CARD_TOOL.name || t === OPEN_FORM_TOOL.name || agent.includes(`name: "${t}"`), true);
+  eq(`${t} קיים`, t === OPEN_CARD_TOOL.name || t === OPEN_FORM_TOOL.name || (agent + cmaLive).includes(`name: "${t}"`), true);
   eq(`${t} אינו כלי כתיבה`, mutating.includes(`"${t}"`), false);
 }
 // שמירה בקול: רק ברשימה, ורק אחרי "כן"
 for (const t of LIVE_WRITES) {
-  if (!/^(ask_mentor|request_review)$/.test(t)) eq(`${t} ברשימת הכלים שכותבים`, agentToolMutates(t), true);
-  eq(`${t} קיים`, agent.includes(`name: "${t}"`), true);
+  if (!/^(ask_mentor|request_review|cma_send_whatsapp)$/.test(t)) eq(`${t} ברשימת הכלים שכותבים`, agentToolMutates(t), true);
+  eq(`${t} קיים`, (agent + cmaLive).includes(`name: "${t}"`), true);
   eq(`${t} אינו רץ ישר`, savesSomething(t, { level: "office", action: "enable" }), true);
-  if (!/^(update_profile|whatsapp_alerts|voice_replies|set_address_gender|ask_mentor|request_review|discard_pending_images)$/.test(t)) eq(`${t} מרענן רשימה`, !!changedList(t), true);
+  if (!/^(update_profile|whatsapp_alerts|voice_replies|set_address_gender|ask_mentor|request_review|discard_pending_images|cma_send_whatsapp)$/.test(t)) eq(`${t} מרענן רשימה`, !!changedList(t), true);
 }
 for (const t of ["create_property_video", "cancel_agreement", "reissue_agreement", "invite_team_member", "manage_images", "login_email_change_request", "phone_change_request"]) {
   eq(`${t} חסום בקול`, LIVE_WRITES.has(t) || LIVE_READS.includes(t), false);
@@ -157,7 +159,7 @@ for (const t of CHECKED_BEFORE_YES) {
   const at = agent.indexOf(`async function ${fn}(`);
   const body = agent.slice(at, agent.indexOf("\n}\n", at));
   const stop = body.search(/if \(ctx\.dryRun\) return (?:\{ ok: true|await check\w*Import)/);
-  const write = body.search(/\.(insert|update|upsert|delete)\(|runImportJob\(|runLeadImport\(|takeImagesForNewProperty|agent_showcase_add_properties|clientFollowupPlan\(|property_images_append|runExternalUpload\(/);
+  const write = body.search(/\.(insert|update|upsert|delete)\(|runImportJob\(|runLeadImport\(|takeImagesForNewProperty|agent_showcase_add_properties|clientFollowupPlan\(|property_images_append|runExternalUpload\(|sendCtaUrl\(/);
   eq(`${t} עוצר לפני הכתיבה הראשונה`, [LIVE_WRITES.has(t), stop > 0 && stop < write], [true, true]);
 }
 eq("נשארה דקה, פעם אחת", [lastMinute(90_000, []), lastMinute(60_000, []), lastMinute(20_000, []), lastMinute(-1, []), lastMinute(50_000, [{ role: "assistant", content: "נשארה לנו בערך דקה. לשמור?" }])],
@@ -274,6 +276,21 @@ eq("בלי סוכן/ת ברירת מחדל", src.includes("GABRIELA_LIVE_TEST_AG
   for (const t of ["מה השאלה?", "אה, מה שאלת?", "סליחה, לא שמעתי", "תחזרי על זה בבקשה", "מה?", "רגע, תגידי שוב", "שניה, מה שאלת?", "עוד פעם"]) eq(`שוב: ${t}`, asksAgain(t), true);
   for (const t of ["כן", "שמעתי", "תגידי לי", "מה המחיר?", "מה השאלה שלו?", "לא", "על מה הוא גר?", "", "אוקיי", "תחזרי אליו מחר"]) eq(`לא שוב: ${t}`, asksAgain(t), false);
   eq("השאלה בלי מילת הביניים", questionText("אוקיי, רגע... הבנתי, שנייה... נשארה לנו בערך דקה. לשמור את דנה?"), "לשמור את דנה?");
+}
+
+// דוח CMA בשיחה: כרטיס עם הכתובת, חיפוש בדוחות קודמים, ושליחה לסוכן/ת
+{
+  const s = { city: "עפולה", address: "האגוז 28", title: "דו משפחתי, האגוז 28" };
+  const hood = { city: "עפולה", address: "", neighborhood: "רובע יזרעאל", title: "דירה" };
+  eq("מקום הדוח", [cmaPlace(s, false), cmaPlace(hood, true), cmaPlace({ city: "עפולה", address: "הרצל 1, עפולה" }, false), cmaPlace(null, false)],
+    ["האגוז 28, עפולה", "רובע יזרעאל, עפולה, שכירות", "הרצל 1, עפולה", "דוח"]);
+  const hit = (q: string, x = s) => cmaMatches(q, x);
+  eq("מציאת דוח", [hit("רחוב האגוז 28"), hit("הדוח של הבית ברחוב האגוז"), hit("בעפולה"), hit("הרצל"), hit("רובע יזרעאל", hood), hit("האגוז 2"), hit("אגוז 28")], [true, true, true, false, true, false, true]);
+  eq("שתי דירות באותו בניין", [cmaCard({ ...s, property_type: "דירה", rooms: 4 }, false, "u").title, cmaCard(s, false, "u").title], ["האגוז 28, עפולה · דוח CMA · דירה, 4 חדרים", "האגוז 28, עפולה · דוח CMA"]);
+  const SEND = [{ tool: "cma_send_whatsapp", input: { report_id: "a" } }];
+  eq("אישור לשלוח", ["כן", "תשלחי", "כן, שלחי לי אותו בוואטסאפ", "כן, תשלחי ללקוח"].map((t) => isAssent(t, false, namedInQuestion(SEND))), [true, true, true, false]);
+  eq("תשלחי אינו אישור לשמירה", isAssent("תשלחי", false, namedInQuestion([{ tool: "create_client", input: {} }])), false);
+  eq("שאלת השליחה", [plainSaveQuestion("לשלוח לך לוואטסאפ את הדוח על האגוז 28?", SEND), savedSentence("cma_send_whatsapp", {}, { ok: true, title: "האגוז 28, עפולה" })], [true, "שלחתי לך לוואטסאפ את הדוח על האגוז 28, עפולה."]);
 }
 
 // "כן" בלי מודל: רק על שאלת שמירה אחת, ורק תוצאה שאין בה מה לספר

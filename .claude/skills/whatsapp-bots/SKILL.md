@@ -946,4 +946,5 @@ node --experimental-strip-types scripts/property_import_deal_test.ts  # אם נ�
 השיחה הקולית ב-CRM (`gabriela-live-llm`) מריצה את אותם כלים. כלי כתיבה חדש נכנס ל-`WRITES` ב-`live-actions.ts` (עם הרשימה
 ב-CRM שנטענת אחריו) או נשאר חסום בקול, וכלי קריאה ל-`LIVE_READS`. "כן" נקי שומר בלי מודל, ושדה חדש בתוצאה של כלי נאמר
 רק אם אינו ב-`QUIET` (`savedSentence`): לא מוסיפים לשם שדה שהסוכן/ת צריך/ה לשמוע. מה ששובר בשקט: כלי כתיבה ב-`LIVE_READS` רץ על חצי משפט ופעמיים.
+כלי שקיים רק בשיחה (`CMA_LIVE_TOOLS` ב-`cma-live.ts`: דוח קודם, ושליחת דוח לוואטסאפ של הסוכן/ת) נוסף ליד `OPEN_CARD_TOOL` ולא ל-`TOOLS`, אחרת המטמון של וואטסאפ מתבטל.
 כסף והזמנת צוות אינם בקול. קובץ נקלט רק מהכפתור "קובץ" (`gabriela-live-file`), ואחרי "כן". `docs/gabriela-live-crm-plan.md`, "שמירה בקול".
