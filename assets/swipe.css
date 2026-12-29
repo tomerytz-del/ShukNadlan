@@ -499,7 +499,7 @@ body.sw-locked .sw-ba-hand{display:none}
 /* קו האור של baIntro: שובל זהב לאורך הווילון. היד מחכה שהוא יסיים */
 .sw-ba.is-lit .sw-ba-line{background:none;box-shadow:none}
 .sw-ba.is-lit .sw-ba-line::after{content:"";position:absolute;inset:0 -34px;background:linear-gradient(90deg,transparent,rgba(243,220,148,.95),transparent)}
-.sw-ba.is-lit :is(.sw-ba-knob,.sw-ba-hand,.sw-ba-hint){visibility:hidden}
+.sw-ba.is-lit :is(.sw-ba-knob,.sw-ba-hand,.sw-ba-hint){display:none}
 @keyframes swBaHand{0%,100%{transform:translateX(-18px)}50%{transform:translateX(18px)}}
 /* היד היא ההסבר - בזמן שהיא זזה, בלי "גררו להשוואה" שמתחתיה; עם reduced-motion היד סטטית והשורה נשארת */
 @media (prefers-reduced-motion:no-preference){.sw-ba.has-hand .sw-ba-hint{display:none}}
@@ -696,21 +696,20 @@ html body .sw-np-bridge .sw-end-title{color:#fff}
 /* ‏אפשרות E (טלפון, תמונה לרוחב): חלון ברוחב מלא במרכז הכרטיס בגובה (תומר 31.10), והטשטוש
    של אותה תמונה ממלא את כל הכרטיס מאחור - מעליו ומתחתיו. ‏--win-h נקבע ב-fitCard אחרי שהתמונה נטענה; גודל הכרטיס לא משתנה */
 .sw-card[data-fit=window] .sw-cblur{display:block}
-/* ‏swipe-smooth P0-1: יחס לא ידוע - הטשטוש בלבד עד שהתמונה סווגה ופוענחה (‏sw-wait), ואז fade של 120ms.
+/* ‏swipe-smooth P0-1: יחס לא ידוע - הטשטוש בלבד עד שהתמונה סווגה ופוענחה (‏sw-wait), ואז הופעה (‏280ms בכרטיס העליון).
    גם בהחלפת תמונה בקרוסלה שעוד לא הגיעה: ההתאמה הקודמת נשארת, והטשטוש מתחת */
 .sw-card[data-fit=pending] .sw-cblur,.sw-card:has(.sw-cimg.sw-wait) .sw-cblur{display:block}
 .sw-card[data-fit=pending] .sw-cimg,.sw-cimg.sw-wait{opacity:0}
-.sw-cimg{transition:opacity .12s ease-out}
 /* "מתחדדת": תמונה שחיכו לה מופיעה מתוך הטשטוש ומתיישבת. רק בכרטיס העליון ורק אחרי sw-wait - תמונה שכבר
    הגיעה מתחלפת מיד. ‏scale ולא transform, כי ההתאמה (‏frame, window, low) יושבת על transform */
 @media (prefers-reduced-motion:no-preference){
+  .sw-cimg{transition:opacity .12s ease-out}
   .sw-top-card .sw-cimg{transition:opacity .28s ease-out,scale .5s var(--ease-out)}
   .sw-top-card .sw-cimg.sw-wait{scale:1.05;transition:opacity .12s ease-out,scale 0s}
   .sw-card:is([data-fit=frame],[data-fit=low]) .sw-cimg{transform-origin:0 0}   /* שההגדלה תישאר ממורכזת */
   .sw-card[data-fit=window] .sw-cimg{transform-origin:50% 0}
   .sw-top-card .sw-cblur{transition:display .3s allow-discrete}
 }
-@media (prefers-reduced-motion:reduce){.sw-cimg{transition:none}}
 /* המרכז ב-42% ולא ב-50%: האמצע של האזור הפנוי בין הכותרת למחיר ולנתונים שבתחתית, כדי שהם לא
    ישבו על החלק התחתון של התמונה (‏4:3, ‏488px, בכרטיס 390×844: ‏110-598, המחיר מ-600) */
 .sw-card[data-fit=window] .sw-cimg{inset:42% 0 auto 0;height:var(--win-h,62%);transform:translateY(-50%);object-fit:cover;object-position:50% 50%}

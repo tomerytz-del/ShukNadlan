@@ -215,7 +215,7 @@
     var r = { width: card.offsetWidth, height: card.offsetHeight };
     fitImg(card, img, img.naturalWidth, img.naturalHeight, r.width, r.height);
   }
-  /* תמונה שמוסתרת עד שהיא מסווגת: מופיעה רק אחרי decode, ב-fade של 120ms (‏swipe.css) */
+  /* תמונה שמוסתרת עד שהיא מסווגת: מופיעה רק אחרי decode, בהדרגה (‏swipe.css) */
   function reveal(img) {
     if (!img || !img.classList.contains('sw-wait')) return;
     var fin = function () { img.classList.remove('sw-wait'); };
@@ -2141,11 +2141,11 @@
        בנגיעה הראשונה בווילון ולא חוזרת לאותו נכס (‏sessionStorage). ‏pointer-events:none */
     var hand = el.querySelector('.sw-ba-hand'), pid = inCard && cur() && cur().p ? String(cur().p.id) : '';
     if (hand && pid && !baHandDone(pid)) { hand.hidden = false; el.classList.add('has-hand'); }
-    function handGone() { if (hand && !hand.hidden) { hand.hidden = true; el.classList.remove('has-hand'); baHandDone(pid, true); } }
+    function handGone() { el._grab = true; if (hand && !hand.hidden) { hand.hidden = true; el.classList.remove('has-hand'); baHandDone(pid, true); } }
     function fromX(x) { var r = el.getBoundingClientRect(); if (r.width) set((x - r.left) / r.width * 100); }
     el.addEventListener('pointerdown', function (e) {
       if (e.target.closest('button,a') || (inCard && !onKnob(e))) return;
-      handGone(); el._grab = true;
+      handGone();
       e.stopPropagation(); e.preventDefault();
       on = true; axis = ''; sx = e.clientX; sy = e.clientY;
       try { el.setPointerCapture(e.pointerId); } catch (er) {}
@@ -2172,7 +2172,7 @@
       var d = k === 'ArrowLeft' ? -5 : k === 'ArrowRight' ? 5 : k === 'Home' ? -100 : k === 'End' ? 100 : 0;
       if (!d && k !== ' ') return;
       e.preventDefault(); e.stopPropagation();
-      if (d) { el._grab = true; set(v + d); touched(); handGone(); }
+      if (d) { set(v + d); touched(); handGone(); }
     });
     el._set = set;
     var b0 = bounds();
@@ -2199,8 +2199,7 @@
     if (!store('sk_ba_hint') && !phoneC()) { store('sk_ba_hint', '1'); toast('גררו את הידית כדי להשוות. כדי לעבור לנכס הבא, החליקו על התמונה או לחצו על ❤ או ✕.', 6000); }
     if (reduceMotion) return;
     var c = cur(), top = $('swTopCard'), el = top && top.querySelector('.sw-card.is-ba .sw-ba');
-    if (!el || !el._set || c.lit) return;
-    c.lit = true;
+    if (!el || !el._set) return;
     var imgs = [].slice.call(el.querySelectorAll('.sw-ba-box img')), t0 = 0;
     var legs = [[0, 100, 1100], [100, 50, 700]], leg = 0;
     var ease = function (t) { return t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
@@ -2220,16 +2219,17 @@
       if (leg < legs.length) requestAnimationFrame(frame);
     }
     // בלי שתי התמונות אין מה לרהט: אם הן לא הגיעו תוך שנייה וחצי - נשארים בחצי-חצי
-    var late = false, tm = setTimeout(function () { late = true; }, 1500);
+    var by = Date.now() + 1500;
     Promise.all(imgs.map(function (i) { return i.decode ? i.decode() : null; })).then(function () {
-      clearTimeout(tm);
-      if (late || !free() || blocked()) return;
+      if (Date.now() > by || !free() || blocked()) return;
       el.classList.add('is-lit');
       requestAnimationFrame(frame);
-    }, function () { clearTimeout(tm); });
+    }, function () {});
   }
   function vizSlideSeen(c) {
-    if (!c.vizSeen) { c.vizSeen = true; shukTrack('viz_slide_view', { property_id: c.p.id, kind: 'ba' }); }
+    if (c.vizSeen) return;
+    c.vizSeen = true;
+    shukTrack('viz_slide_view', { property_id: c.p.id, kind: 'ba' });
     baIntro();
   }
   /* §6.2: לפי גוף הכתבה, 200 מילים לדקה */
@@ -3841,7 +3841,7 @@
   function likesFan() {
     var ph = likedProps().map(function (p) { return photos(p)[0]; }).filter(Boolean).slice(0, 3);
     if (ph.length < 2) return BELL_ART;
-    return '<span class="sw-fan" aria-hidden="true">' + ph.map(function (u) { return '<img ' + imgSrc(u, srcW(u)) + ' alt="" width="84" height="104" data-fb="sw-fan-i">'; }).join('') + '</span>';
+    return '<span class="sw-fan" aria-hidden="true">' + ph.map(function (u) { return '<img ' + imgSrc(u, SRCW.get(u) || 240) + ' alt="" width="84" height="104" decoding="async" data-fb>'; }).join('') + '</span>';
   }
   function helpBody() {
     var c = cur(), multi = !!(c && c.p && slides(c.p).length > 1);
