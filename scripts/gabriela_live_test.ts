@@ -1,7 +1,7 @@
 // השיחה החיה עם גבריאלה: node --experimental-strip-types scripts/gabriela_live_test.ts
 import { readFileSync } from "node:fs";
 import { actionsNote, asManyAsSaid, filesNote, knownNote, liveItems, openQuestion, pickCards, resumeNote, said, spokenFirst } from "../supabase/functions/gabriela-live-llm/items.ts";
-import { cmaMatches, cmaPlace } from "../supabase/functions/whatsapp-webhook/cma-live.ts";
+import { cmaCard, cmaMatches, cmaPlace } from "../supabase/functions/whatsapp-webhook/cma-live.ts";
 import { agendaCut } from "../supabase/functions/whatsapp-webhook/agenda-cut.ts";
 import { agendaCards, allClientsCard, clientCard, formCard, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard, totalsIn } from "../supabase/functions/whatsapp-webhook/live-screen.ts";
 import { agentToolMutates } from "../supabase/functions/whatsapp-webhook/lookup_turn.ts";
@@ -284,8 +284,9 @@ eq("בלי סוכן/ת ברירת מחדל", src.includes("GABRIELA_LIVE_TEST_AG
   const hood = { city: "עפולה", address: "", neighborhood: "רובע יזרעאל", title: "דירה" };
   eq("מקום הדוח", [cmaPlace(s, false), cmaPlace(hood, true), cmaPlace({ city: "עפולה", address: "הרצל 1, עפולה" }, false), cmaPlace(null, false)],
     ["האגוז 28, עפולה", "רובע יזרעאל, עפולה, שכירות", "הרצל 1, עפולה", "דוח"]);
-  const hit = (q: string, x = s) => cmaMatches(q, x, cmaPlace(x, false));
-  eq("מציאת דוח", [hit("רחוב האגוז 28"), hit("הדוח של הבית ברחוב האגוז"), hit("בעפולה"), hit("הרצל"), hit("רובע יזרעאל", hood), hit("האגוז 2")], [true, true, true, false, true, false]);
+  const hit = (q: string, x = s) => cmaMatches(q, x);
+  eq("מציאת דוח", [hit("רחוב האגוז 28"), hit("הדוח של הבית ברחוב האגוז"), hit("בעפולה"), hit("הרצל"), hit("רובע יזרעאל", hood), hit("האגוז 2"), hit("אגוז 28")], [true, true, true, false, true, false, true]);
+  eq("שתי דירות באותו בניין", [cmaCard({ ...s, property_type: "דירה", rooms: 4 }, false, "u").title, cmaCard(s, false, "u").title], ["האגוז 28, עפולה · דוח CMA · דירה, 4 חדרים", "האגוז 28, עפולה · דוח CMA"]);
   const SEND = [{ tool: "cma_send_whatsapp", input: { report_id: "a" } }];
   eq("אישור לשלוח", ["כן", "תשלחי", "כן, שלחי לי אותו בוואטסאפ", "כן, תשלחי ללקוח"].map((t) => isAssent(t, false, namedInQuestion(SEND))), [true, true, true, false]);
   eq("תשלחי אינו אישור לשמירה", isAssent("תשלחי", false, namedInQuestion([{ tool: "create_client", input: {} }])), false);

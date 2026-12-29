@@ -209,7 +209,7 @@ import {
 } from "./lookup_turn.ts";
 import { agendaCut, SCREEN_CARDS } from "./agenda-cut.ts";
 import { formatForWhatsapp, notifyTemplateConfigured, sendCtaUrl, senderStamp, sendNotifyTemplate } from "./whatsapp.ts";
-import { CMA_LIVE_TOOLS, CMA_ON_SCREEN, cmaCard, cmaMatches, cmaPlace } from "./cma-live.ts";
+import { CMA_LIVE_TOOLS, CMA_ON_SCREEN, cmaCard, cmaKind, cmaMatches, cmaPlace } from "./cma-live.ts";
 import { changedList, CHECKED_BEFORE_YES, CONFIRM_ACTION_TOOL, confirmedInput, confirmedOutbox, type LiveFiles, type LiveWrites, outboxCards, rowsToFix, savedCards, savesSomething } from "./live-actions.ts";
 import { agendaCards, allClientsCard, clientCard, type LiveScreen, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard, type ScreenCard, totalsIn } from "./live-screen.ts";
 export type { OutboxItem };
@@ -6771,7 +6771,7 @@ async function cmaButton(
   if (error) console.warn("cma link:", error.message);
   if (!data) return {};
   if (ctx.screen) {
-    ctx.screen.push(cmaCard(cmaPlace(subject, report.mode === "rent"), `${SITE_BASE_URL}/cma?k=${data}`));
+    ctx.screen.push(cmaCard(subject, report.mode === "rent", `${SITE_BASE_URL}/cma?k=${data}`));
     return { cma_report_id: data, cma_link_guidance: CMA_ON_SCREEN };
   }
   return {
@@ -6783,9 +6783,10 @@ async function cmaButton(
   };
 }
 
-type CmaLinkRow = { id: string; report: Record<string, unknown>; created_at: string };
-const CMA_LINK_COLS = "id, report, created_at";
-const cmaRowPlace = (r: CmaLinkRow) => cmaPlace(r.report?.subject as Record<string, unknown>, r.report?.mode === "rent");
+type CmaLinkRow = { id: string; subject: Record<string, unknown> | null; mode: string | null; created_at: string };
+// הדוח עצמו הוא כ-13KB, והרשימה צריכה רק על מה הוא
+const CMA_LINK_COLS = "id, created_at, subject:report->subject, mode:report->>mode";
+const cmaRowPlace = (r: CmaLinkRow) => cmaPlace(r.subject, r.mode === "rent");
 
 /** דוחות שכבר הוכנו (שיחה חיה). הסינון לפי agent_id הוא ההרשאה: הכלי רץ ב-service_role. */
 async function toolCmaRecent(ctx: ToolContext, input: Record<string, unknown>) {
@@ -6794,24 +6795,26 @@ async function toolCmaRecent(ctx: ToolContext, input: Record<string, unknown>) {
     .eq("agent_id", ctx.agent.id).gt("expires_at", new Date().toISOString())
     .order("created_at", { ascending: false }).limit(query ? 40 : 5);
   if (error) return { ok: false, error: "לא הצלחתי לקרוא את הדוחות." };
-  // אותו דוח שהורץ כמה פעמים - רק האחרון
-  const places = new Set<string>();
+  // אותו דוח שהורץ כמה פעמים - רק האחרון. שתי דירות באותו בניין הן שני דוחות
+  const seen = new Set<string>();
   const rows = ((data || []) as CmaLinkRow[]).filter((r) => {
-    const place = cmaRowPlace(r);
-    if (places.has(place) || (query && !cmaMatches(query, r.report?.subject as Record<string, unknown>, place))) return false;
-    places.add(place);
+    const key = `${cmaRowPlace(r)}|${cmaKind(r.subject)}`;
+    if (seen.has(key) || (query && !cmaMatches(query, r.subject))) return false;
+    seen.add(key);
     return true;
   }).slice(0, 5);
   if (!rows.length) {
     return { ok: true, total: 0, reports: [], guidance: "אין דוח כזה מ-30 הימים האחרונים. להציע להכין אותו עכשיו (cma_report לנכס במערכת, cma_report_address לכתובת)." };
   }
-  ctx.screen?.push(...rows.map((r) => cmaCard(cmaRowPlace(r), `${SITE_BASE_URL}/cma?k=${r.id}`)));
-  const first = rows[0].report;
+  ctx.screen?.push(...rows.map((r) => cmaCard(r.subject, r.mode === "rent", `${SITE_BASE_URL}/cma?k=${r.id}`)));
+  const { data: full } = await ctx.supabase.from("cma_links").select("report, property_id").eq("id", rows[0].id).eq("agent_id", ctx.agent.id).maybeSingle();
+  const first = full?.report as Record<string, unknown> | undefined;
   return {
     ok: true,
     total: rows.length,
-    reports: rows.map((r) => ({ report_id: r.id, title: cmaRowPlace(r), made: ilWhen(r.created_at) })),
-    first_report: { ...(first.mode === "rent" ? rentCmaSummary(first, 3) : cmaSummary(first, 3, true)), full_report_where: undefined }, // הוא על המסך
+    reports: rows.map((r) => ({ report_id: r.id, title: cmaRowPlace(r), about: cmaKind(r.subject), made: ilWhen(r.created_at) })),
+    // בלי full_report_where: הוא על המסך
+    ...(first ? { first_report: { ...(first.mode === "rent" ? rentCmaSummary(first, 3) : cmaSummary(first, 3, !full?.property_id)), full_report_where: undefined } } : {}),
     guidance: "המספרים הם של הדוח הראשון, מהמועד שבו הוכן. לומר מאיזה מקום הוא. כמה דוחות ולא ברור איזה - לשאול.",
   };
 }
@@ -6833,21 +6836,21 @@ async function toolCmaSendWhatsapp(ctx: ToolContext, input: Record<string, unkno
   const body = `📊 דוח CMA: ${place}\n${CMA_BUTTON_BODY}`;
   const { data: recent } = await ctx.supabase.from("whatsapp_messages").select("id")
     .eq("wa_phone", phone).eq("direction", "in").gte("created_at", new Date(Date.now() - 23 * 3600_000).toISOString()).limit(1);
-  const open = !!recent?.length;
+  const free = !!recent?.length || !notifyTemplateConfigured();
   let waId: string | null = null, failed: string | null = null;
   try {
-    waId = open || !notifyTemplateConfigured()
+    waId = free
       ? await sendCtaUrl(phone, body, CMA_BUTTON_LABEL, `${SITE_BASE_URL}/cma?k=${id}`)
       : await sendNotifyTemplate(phone, String(member?.display_name || "").trim().split(/\s+/)[0], body, `/cma?k=${id}`);
   } catch (err) {
     failed = String((err as Error)?.message || err).slice(0, 500);
     console.error("cma to whatsapp failed", failed);
   }
-  const { error } = await ctx.supabase.from("whatsapp_messages").insert({
+  const log = ctx.supabase.from("whatsapp_messages").insert({
     ...senderStamp(), wa_message_id: waId, direction: "out", wa_phone: phone, agent_id: ctx.agent.id,
-    msg_type: open || !notifyTemplateConfigured() ? "interactive" : "template", body: formatForWhatsapp(body), status: waId ? "sent" : null, error: failed,
+    msg_type: free ? "interactive" : "template", body: formatForWhatsapp(body), status: waId ? "sent" : null, error: failed,
   });
-  if (error) console.error("cma to whatsapp log failed", error.message);
+  void background(Promise.resolve(log).then(({ error }) => { if (error) console.error("cma to whatsapp log failed", error.message); }));
   return waId
     ? { ok: true, title: place }
     : { ok: false, error: "וואטסאפ לא קיבל את ההודעה. לומר שהדוח על המסך, ושאפשר לשתף אותו משם." };

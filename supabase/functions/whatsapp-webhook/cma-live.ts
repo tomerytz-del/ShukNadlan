@@ -3,6 +3,7 @@
 // docs/gabriela-live-crm-plan.md
 import type Anthropic from "npm:@anthropic-ai/sdk";
 import type { ScreenCard } from "./live-screen.ts";
+import { fuzzyMatches } from "./fuzzy-text.ts";
 
 /** רק בשיחה (runAgentTurn, screen): בוואטסאפ הדוח כבר יוצא ככפתור, וכלי נוסף היה מבטל את המטמון. */
 export const CMA_LIVE_TOOLS: Anthropic.Tool[] = [
@@ -42,12 +43,19 @@ export function cmaPlace(subject: Subject, rent: boolean): string {
   return (place || text(s.title) || "דוח") + (rent ? ", שכירות" : "");
 }
 
-export const cmaCard = (place: string, url: string): ScreenCard => ({ title: `${place} · דוח CMA`, label: "לפתיחה", url });
+/** מה מבדיל בין שני דוחות באותו מקום: "דירה, 4 חדרים, 100 מ״ר". */
+export function cmaKind(subject: Subject): string {
+  const s = subject || {};
+  return [text(s.property_type), text(s.rooms) && `${text(s.rooms)} חדרים`, text(s.size_sqm) && `${text(s.size_sqm)} מ"ר`].filter(Boolean).join(", ");
+}
 
-/** כל מילה שנאמרה נמצאת במקום או בכותרת. "ברחוב האגוז" = "האגוז". */
-export function cmaMatches(query: string, subject: Subject, place: string): boolean {
-  const all = `${place} ${text(subject?.title)} ${text(subject?.neighborhood)}`;
-  const words = query.replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ").filter((w) => w && !/^(?:ב?רחוב|ה?בית|ה?דירה|ה?דוח|של|על|ב?שכונת|cma)$/i.test(w));
-  const has = new Set(all.replace(/[^\p{L}\p{N}]+/gu, " ").split(" "));
-  return words.every((w) => has.has(w) || (/^[בל]/.test(w) && w.length > 3 && has.has(w.slice(1))));
+export const cmaCard = (subject: Subject, rent: boolean, url: string): ScreenCard =>
+  ({ title: [cmaPlace(subject, rent), "דוח CMA", cmaKind(subject)].filter(Boolean).join(" · "), label: "לפתיחה", url });
+
+const NOISE = /^(?:ב?רחוב|ה?בית|ה?דירה|ה?דוח|של|על|ב?שכונת|cma)$/i;
+/** כל מילה שנאמרה נמצאת במקום או בכותרת, בכתיב קרוב: "אגוז 28" הוא האגוז 28. */
+export function cmaMatches(query: string, subject: Subject): boolean {
+  const all = `${cmaPlace(subject, false)} ${text(subject?.title)} ${text(subject?.neighborhood)}`;
+  const words = query.replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ").filter((w) => w && !NOISE.test(w));
+  return words.every((w) => fuzzyMatches(w, all) || (/^[בל]/.test(w) && w.length > 3 && fuzzyMatches(w.slice(1), all)));
 }

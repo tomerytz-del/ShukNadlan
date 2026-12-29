@@ -154,7 +154,7 @@ export function isAssent(text: string, cancelling = false, named: ReadonlySet<st
 const NONE: ReadonlySet<string> = new Set();
 const SEND = words("תשלחי שלחי לשלוח");
 
-const SEND_REPORT = words("תשלחי שלחי לשלוח לוואטסאפ בוואטסאפ הדוח");
+const SEND_REPORT = words("תשלחי שלחי לשלוח לוואטסאפ בוואטסאפ הדוח"); // SEND, והיעד
 const TARGET = /^(client_id|property_id)$/;
 const FIELD_NAMES: [RegExp, string][] = [[/^(min|max)_price$/, "התקציב"], [/^price$/, "המחיר"], [/^phone$/, "הטלפון המספר"]];
 /**
