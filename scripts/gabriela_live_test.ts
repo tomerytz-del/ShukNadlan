@@ -51,9 +51,9 @@ eq("עיצוב ואימוג'י", cleanForSpeech("*דנה* 🏠 [laughs] כהן")
 eq("הוראות המערכת של ElevenLabs אינן נכנסות", splitMessages([
   { role: "system", content: "x" }, { role: "assistant", content: "היי" }, { role: "user", content: "כמה לקוחות" },
   { role: "assistant", content: "שלושה" }, { role: "user", content: "ומי" }, { role: "user", content: "הראשון?" },
-]), { history: [{ role: "user", content: "כמה לקוחות" }, { role: "assistant", content: "שלושה" }], userText: "ומי הראשון?", turn: 2, asked: false, reply: "שלושה", resuming: false, all: [{ role: "assistant", content: "היי" }, { role: "user", content: "כמה לקוחות" }, { role: "assistant", content: "שלושה" }] });
+]), { history: [{ role: "user", content: "כמה לקוחות" }, { role: "assistant", content: "שלושה" }], userText: "ומי הראשון?", turn: 2, asked: false, reply: "שלושה", again: false, resuming: false, all: [{ role: "assistant", content: "היי" }, { role: "user", content: "כמה לקוחות" }, { role: "assistant", content: "שלושה" }] });
 eq("שתיקה אינה משפט", splitMessages([{ role: "assistant", content: "היי" }, { role: "user", content: "..." }]).userText, "");
-eq("בלי הודעה", splitMessages(null), { history: [], userText: "", turn: 0, asked: false, reply: "", resuming: false, all: [] });
+eq("בלי הודעה", splitMessages(null), { history: [], userText: "", turn: 0, asked: false, reply: "", again: false, resuming: false, all: [] });
 eq("צורת החלק", JSON.parse(chunk("a", "m", { content: "x" }).slice(6)).choices[0].delta.content, "x");
 
 const src = readFileSync("supabase/functions/gabriela-live-llm/index.ts", "utf8");
@@ -103,6 +103,14 @@ eq("שאלה שנקטעה לא נשמעה", [ask("לשמור?", "כן").asked, a
     after("רגע", "בסדר, אני מחכה.", "כן"), after("מה השאלה?", "אוקיי, רגע... שאלתי: לשמור?", "כן"),
     after("רגע", "נשארה לנו בערך דקה. בסדר, אני מחכה.", "מה שאלת?", "שאלתי: לש...", "כן"),
   ], Array(3).fill([2, true, "לשמור?"]));
+  const again = (...m: string[]) => splitMessages(["היי", "נכס", "לשמור?", ...m].map((content, i) => ({ role: i % 2 ? "user" : "assistant", content }))).again;
+  eq("אוקיי אחרי אני מחכה: שואלים שוב", [again("רגע", "בסדר, אני מחכה.", "אוקיי, טוב"), again("רגע", "בסדר, אני מחכה.", "כן"), again("אוקיי"), again("מה השאלה?")], [true, false, false, true]);
+  const split = (...m: [string, string][]) => { const r = splitMessages(m.map(([role, content]) => ({ role, content }))); return [r.turn, r.asked, questionText(r.reply)]; };
+  eq("מילת ביניים בהודעה נפרדת, ושתיקה", [
+    split(["assistant", "לשמור?"], ["user", "מה?"], ["assistant", "אוקיי, רגע..."], ["assistant", "שאלתי: לשמור?"], ["user", "כן"]),
+    split(["assistant", "לשמור?"], ["assistant", "אני כאן, אפשר להמשיך."], ["user", "מה השאלה?"]),
+  ], [[1, true, "לשמור?"], [1, true, "לשמור?"]]);
+  eq("תשובה של המודל שמזכירה את הסימן היא תור", after("ב-5,000", "תיקנתי. שאלתי: לעדכן ל-5,000?", "כן"), [3, true, "תיקנתי. שאלתי: לעדכן ל-5,000?"]);
   eq("תשובה אחרת היא תור", after("כמה לידים?", "שלושה.", "כן"), [3, false, "שלושה."]);
 }
 eq("רגע לפני התשובה אינו תשובה נוספת", splitMessages([{ role: "user", content: "נכס" }, { role: "assistant", content: "רגע..." }, { role: "assistant", content: "לשמור?" }, { role: "user", content: "כן" }]).turn, 1);

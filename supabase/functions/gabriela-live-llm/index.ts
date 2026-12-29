@@ -22,9 +22,9 @@ import { AGENT_TYPED_KINDS, scanInjection, typedGuard } from "../_shared/injecti
 import { timingSafeEqual } from "../_shared/meta-leads.ts";
 import { paidSubscriptionOk } from "../_shared/paid-tier.ts";
 import { formCard, type LiveScreen, type ScreenCard } from "../whatsapp-webhook/live-screen.ts";
-import { rowsToFix, alreadyDone, asksAgain, isAssent, isCancel, LIVE_READS, LIVE_WRITES, type LiveFiles, type LiveWrites, namedInQuestion, plainSaveQuestion, requestAfterYes, sameInput, savedSentence, within } from "../whatsapp-webhook/live-actions.ts";
+import { rowsToFix, alreadyDone, isAssent, isCancel, LIVE_READS, LIVE_WRITES, type LiveFiles, type LiveWrites, namedInQuestion, plainSaveQuestion, requestAfterYes, sameInput, savedSentence, within } from "../whatsapp-webhook/live-actions.ts";
 import { actionsNote, asManyAsSaid, filesNote, knownNote, type LiveAction, type LiveContext, type LiveItem, liveItems, openQuestion, pickCards, resumeNote, said } from "./items.ts";
-import { ASKED, MAX_SENTENCES, chunk, fillerReply, forVoice, lastMinute, type LiveMessage, questionText, recapOf, RESUME_TEXT, SentenceBuffer, SpokenLimit, splitMessages } from "./speech.ts";
+import { ASKED, MAX_SENTENCES, chunk, fillerReply, forVoice, lastMinute, type LiveMessage, questionText, recapOf, RESUME_TEXT, SentenceBuffer, SpokenLimit, splitMessages, STILL_HERE } from "./speech.ts";
 
 const TOKEN_SHA256 = "9affdd522e4facf678203d7968e010bf452a462aaf657e161a3aa15f9bf2e6c4";
 const TURN_TIMEOUT_MS = 45_000;
@@ -82,7 +82,7 @@ Deno.serve(async (req: Request) => {
   if (!/^[0-9a-f]{64}$/.test(callToken)) return json({ error: "unauthorized" }, 401);
 
   const body = await req.json().catch(() => null);
-  const { history, userText, turn: turnNo, asked, reply, resuming, all } = splitMessages(body?.messages);
+  const { history, userText, turn: turnNo, asked, reply, again: repeat, resuming, all } = splitMessages(body?.messages);
 
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   let hit = calls.get(callToken);
@@ -355,7 +355,7 @@ Deno.serve(async (req: Request) => {
   // ממשיכים שיחה שנותקה בשאלה פתוחה: שואלים אותה שוב מיד, בלי מודל. הוא לקח 5 שניות של שקט (26.12.2026)
   const again = userText === RESUME_TEXT && context ? openQuestion(context) : null;
   /** "מה השאלה?" על פעולה שמחכה: אותה שאלה שוב. היא לא נספרת כתור (splitMessages), ולכן הפעולה ממשיכה לחכות. */
-  const question = asksAgain(userText) ? questionText(reply) : "";
+  const question = repeat ? questionText(reply) : "";
   const restage = async (rows: readonly LiveAction[]) => {
     for (const a of rows) if ((await writes.stage(a.tool, a.input)).waiting_for_yes !== true) { await dropStaged(); return false; }
     return true;
@@ -433,7 +433,7 @@ Deno.serve(async (req: Request) => {
       };
       send(chunk(id, MODEL_LABEL, { role: "assistant", content: "" }));
       // לא סוגרים את התשובה מוקדם: אחרי "מצאתי. עכשיו בודקת." עוד יכול לבוא כלי, והתוצאה שלו הייתה אובדת
-      const sentences = new SentenceBuffer((text) => { if (limit.take(text, timing.toolCalls)) say(text); });
+      const sentences = new SentenceBuffer((text) => { if (limit.take(text, timing.toolCalls)) say(text.replace(ASKED, "").trimStart()); }); // הסימן שמור לקוד
       let outcome = "ok";
       // אחרי [DONE]: ElevenLabs מתחילה לדבר רק כשהתשובה הסתיימה, וכתיבה לפניו היא השהיה
       const afterTurn = async () => {
@@ -485,7 +485,7 @@ Deno.serve(async (req: Request) => {
       try {
         // שתיקה: ElevenLabs מבקשת תור בלי משפט חדש. שגיאה כאן הייתה מנתקת את השיחה
         if (!userText) {
-          sentences.push("אני כאן, אפשר להמשיך.");
+          sentences.push(STILL_HERE);
         } else if (
           arrivedAt > until + END_SLACK_MS &&
           !(arrivedAt < until + END_YES_MS && asked && isAssent(userText, true) && (await waiting()).length)
@@ -519,7 +519,7 @@ Deno.serve(async (req: Request) => {
             // "כן" על "לשמור?": השמירה מיד. סריקת הזרקה שמצאה משהו עוברת דרך המודל, כמו כל משפט אחר
             confirmNow: findings.length
               ? undefined
-              : assent().then(({ ready, yes }) => yes && plainSaveQuestion(reply, ready)),
+              : assent().then(({ ready, yes }) => yes && plainSaveQuestion(questionText(reply), ready)),
             confirmedLine: () => readyLine,
           });
           if (staged && final === TURN_INCOMPLETE) await dropStaged();
