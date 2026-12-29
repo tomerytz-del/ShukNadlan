@@ -61,7 +61,7 @@ function prop(id, extra) {
 }
 
 const PROPS = [
-  prop(APT, { title: 'דירת 4 חדרים', created_at: '2026-11-12T00:00:00Z' }),
+  prop(APT, { title: 'דירת 4 חדרים', created_at: '2026-11-12T00:00:00Z', images: [1, 2, 3].map((n) => IMG + APT + '-' + n + '.jpg') }),
   prop(HOUSE, { title: 'בית פרטי', property_type: 'בית פרטי', price: 2400000, created_at: '2026-11-08T00:00:00Z', listing_number: 4203 })
 ];
 const AGENTS = [{ id: 'agent-1', display_name: 'דנה כהן', slug: 'dana', phone_e164: '972501112233', photo_url: '' }];
@@ -155,6 +155,19 @@ try {
   await page.goto(base + '/swipe?utm_medium=paid&utm_source=facebook', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#swTopCard .sw-card', { timeout: 15000 });
   assert.equal(await page.evaluate(() => window.ShukPaidSocial()), true);
+
+  /* הקשה מחליפה את התמונה שמוצגת בפועל (currentSrc), ולא רק את המונה: srcset שנשאר מהתמונה
+     הראשונה גבר על src, והנכס הראשון נשאר קפוא */
+  const shows = (n) => page.waitForFunction((x) => {
+    const i = document.querySelector('#swTopCard img.sw-cimg');
+    return i && i.complete && i.currentSrc.includes('-' + x + '.jpg');
+  }, n, { timeout: 5000 });
+  const card0 = await page.locator('#swTopCard .sw-card').boundingBox();
+  await shows(1);
+  for (const [x, n] of [[0.2, 2], [0.2, 3], [0.8, 2], [0.8, 1]]) {
+    await page.touchscreen.tap(card0.x + card0.width * x, card0.y + 300);
+    await shows(n);
+  }
 
   await page.locator('#swTopCard .sw-cmain').click();
   await page.waitForSelector('#swBanner');
