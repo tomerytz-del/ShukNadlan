@@ -3758,12 +3758,14 @@
   $('swSheetBody').addEventListener('keydown', function (e) {
     if (e.target.id === 'swBanner' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggleForm(); }
   });
-  $('swSheetBody').addEventListener('input', syncCta);
-  $('swSheetBody').addEventListener('change', syncCta);
+  /* מי שמתקן/ת שדה לא ממשיך/ה לראות את השגיאה עליו */
+  function leadEdited() { if ($('swLErr')) $('swLErr').textContent = ''; syncCta(); }
+  $('swSheetBody').addEventListener('input', leadEdited);
+  $('swSheetBody').addEventListener('change', leadEdited);
   /* תיבת האישור עוברת אל #swCtaBar כשהטופס פתוח (placeConsent), מחוץ
      לגוף הגיליון. בלי המאזין כאן סימון האישור לא מעדכן את טקסט הכפתור. */
-  $('swCtaBar').addEventListener('input', syncCta);
-  $('swCtaBar').addEventListener('change', syncCta);
+  $('swCtaBar').addEventListener('input', leadEdited);
+  $('swCtaBar').addEventListener('change', leadEdited);
   [['swSheetWa', 'wa'], ['swSheetCall', 'call']].forEach(function (x) {
     $(x[0]).addEventListener('click', function () { shukTrack('swipe_contact_click', { via: 'sheet', method: x[1], property_id: sheetCard && sheetCard.p ? sheetCard.p.id : '' }); });
   });
