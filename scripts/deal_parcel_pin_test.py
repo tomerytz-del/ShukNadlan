@@ -13,6 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "supabase/migrations/20280622090000_deal_pin_from_parcel.sql"
 FOLLOWUP = ROOT / "supabase/migrations/20280629120000_deal_pin_30_dunam_city_majority.sql"
+CITY_11KM = ROOT / "supabase/migrations/20280702090000_deal_pin_city_11km.sql"
 DB = os.environ.get("DEAL_PARCEL_PIN_DB", "deal_parcel_pin_test")
 
 PINNED = {"ok", "mid", "addr", "afgave", "afnoadr", "newtown"}
@@ -122,6 +123,16 @@ def main():
           psql("select count(lat) from public.market_deals_official where tag = 'lod'"), "3")
     psql(path=FOLLOWUP)
     psql(path=FOLLOWUP)
+    # ‏גוש שגוי ~12.5 ק"מ מהיישוב: עבר ב-15, נפסל ב-11
+    psql("""insert into public.parcels_open (gush, helka, legal_area, lat, lng) values (4922, 16, 28900, 31.899, 34.729);
+      insert into public.market_deals_official (tag, city, street, house_number, lat, lng)
+        select 'ayish', 'בני עי"ש', 'א', n::text, 31.79, 34.757 from generate_series(1, 5) n;
+      insert into public.market_deals_official (tag, city, gush, helka) values ('yavne', 'בני עי"ש', '4922', '16')""")
+    yavne = "select count(lat) from public.market_deals_official where tag = 'yavne'"
+    check("הגבול הישן: יבנה מתקבלת לבני עי\"ש", psql(yavne), "1")
+    psql(path=CITY_11KM)
+    psql(path=CITY_11KM)
+    check("הגבול החדש: המיגרציה מנקה", psql(yavne), "0")
     check("אפרת: הפינים השגויים ירדו, של היישוב נשארו",
           psql("select string_agg(tag || n, ',' order by tag) from (select tag, count(lat) n from "
                "public.market_deals_official where tag in ('lod', 'town') group by tag) x"), "lod0,town4")
@@ -132,7 +143,10 @@ def main():
     check("הכלל החדש: מיעוט שגוי אינו מאשר",
           psql("select count(lat) from public.market_deals_official where tag = 'lod'"), "1")
     check("המיגרציה עצמה אינה ממלאת (נעילה)", pinned("old_"), set())
-    psql("select public.deal_parcel_pins_fill()")
+    psql("""update public.market_deals_official set lat = 31.899, lng = 34.729, geocode_source = 'parcels_open'
+      where tag = 'yavne'""")
+    check("הלילה מנקה פין שלנו שנפסל, ולא מחזיר אותו",
+          psql("select public.deal_parcel_pins_fill()->>'cleared'") + psql(yavne), "10")
 
     check("מילוי חד-פעמי", pinned("old_"), PINNED)
     check("400 עסקאות בחלקה - בלי פין",
