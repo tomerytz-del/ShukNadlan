@@ -179,13 +179,11 @@ def main() -> int:
          lambda c: drop_event(c, "contact_site", "both"),
          "ואין לו טריגר CUSTOM_EVENT")
 
-    case("sign_up ממתין לתגית ב-GTM ואינו ממצא",
-         lambda c: drop_event(c, "sign_up", "both"),
-         None)
-
-    case("engaged_10s ממתין לתגית ב-GTM ואינו ממצא",
-         lambda c: drop_event(c, "engaged_10s", "both"),
-         None)
+    # מאז גרסה 25 שלושתם בייצוא, ולכן היעלמות שלהם היא ממצא.
+    for ev in ("sign_up", "engaged_10s", "onboarding_step"):
+        case("%s בלי טריגר" % ev,
+             lambda c, ev=ev: drop_event(c, ev, "both"),
+             "`%s` נדחף" % ev)
 
     case("טריגר בלי תגית שנורית ממנו",
          lambda c: drop_event(c, "generate_lead", "tag"),
@@ -474,6 +472,20 @@ def main() -> int:
     print("[%s] מזהה מדידה שני בתגית נפרדת" % ("תפס " if ok else "החמיץ"))
     failures += 0 if ok else 1
 
+    # הרשימה הממתינה ריקה היום, והמנגנון שלה עדיין נבדק.
+    c = copy.deepcopy(baseline())
+    drop_event(c, "sign_up", "both")
+    saved, chk.PENDING_GTM_EVENTS = chk.PENDING_GTM_EVENTS, {"sign_up"}
+    problems, _ = run(c)
+    chk.PENDING_GTM_EVENTS = saved
+    print("[%s] אירוע ברשימה הממתינה אינו ממצא" % ("תפס " if not problems else "החמיץ"))
+    failures += 0 if not problems else 1
+
+    marked = [{"name": "Ads", "type": "awct", "parameter": [{"key": "conversionLabel", "value": "REPLACE_ME"}]}]
+    ok = bool(chk.placeholder_problems(marked)) and not chk.placeholder_problems([{**marked[0], "paused": True}])
+    print("[%s] REPLACE_ME בתגית פעילה הוא ממצא, ובמושהית לא" % ("תפס " if ok else "החמיץ"))
+    failures += 0 if ok else 1
+
     # ייבוא המארח: כל תגית בייצוא חסומה, engaged_10s מחובר, וההצלבה על הקובץ ירוקה.
     # הקובץ עצמו נבדק מול הסקריפט ב-workflow (`gtm_production_host.py --check`).
     prod_path = ROOT / "docs" / "gtm-production-host-import.json"
@@ -494,17 +506,17 @@ def main() -> int:
                       for tag in cv["tag"])
         export_names = {t["name"] for t in json.loads((ROOT / "gtm" / "container.json").read_text(encoding="utf-8"))["containerVersion"]["tag"]}
         import_names = {t["name"] for t in cv["tag"]}
-        kept = export_names <= import_names and import_names - export_names == {host.ENGAGED_TAG}
+        kept = export_names <= import_names and import_names - export_names <= {host.ENGAGED_TAG}
         engaged = next(t for t in cv["tag"] if t["name"] == host.ENGAGED_TAG)
         params = chk.event_param_names(engaged)
         fired = any(str(engaged.get("firingTriggerId", [None])[0]) == str(t["triggerId"])
                     and chk.ce_event_name(t) == "engaged_10s"
                     for t in cv["trigger"])
-        host_ok = all(t.get("filter") == host.host_filter() for t in cv["trigger"] if t["name"].startswith("BLOCK — not production host"))
+        host_ok = all(host.same_filter(t.get("filter"), host.host_filter()) for t in cv["trigger"] if t["name"].startswith("BLOCK — not production host"))
         problems, _info = run(prod)
         clean = not problems
         print("[%s] כל תגית בייבוא חסומה מחוץ לאתר החי" % ("תפס " if covered else "החמיץ"))
-        print("[%s] לא נשמטה תגית מהייצוא, ונוספה רק engaged_10s" % ("תפס " if kept else "החמיץ"))
+        print("[%s] לא נשמטה תגית מהייצוא, ולא נוספה תגית מלבד engaged_10s" % ("תפס " if kept else "החמיץ"))
         print("[%s] engaged_10s שולח page_path בלבד ונורה מהטריגר שלו" % (
             "תפס " if params == ["page_path"] and fired and not any(chk.is_pii(n) for n in params) else "החמיץ"))
         print("[%s] תנאי המארח הוא התאמה שלילית ומדויקת" % ("תפס " if host_ok else "החמיץ"))
