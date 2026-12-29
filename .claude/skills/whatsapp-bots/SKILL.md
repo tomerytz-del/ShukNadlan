@@ -150,7 +150,7 @@ description: שני הבוטים בוואטסאפ של שוק נדל״ן (גבר
 ## שימוש הוגן ב-PROFESSIONAL - המספר פנימי
 
 מ-9.11.2026 ל-`mid` יש שתי תקרות חודשיות של הודעות טקסט וקול (`fairUseLevel` ב-`index.ts`:
-רכה `gabriela_fair_use_monthly` וקשיחה `gabriela_fair_use_hard_monthly` ב-`pricing_config`), ול-`premium` אין. **המספר אינו
+רכה `gabriela_fair_use_monthly` וקשיחה `gabriela_fair_use_hard_monthly` ב-`pricing_config`), ול-`premium` תקרה **יומית** אחת (`gabriela_fair_use_daily_premium`, מ-29.12.2026; לא כותבים "בלי תקרה"). **המספר אינו
 מתפרסם**: הדף אומר "שימוש הוגן", ההודעה בבוט (`FAIR_USE_MSG`) אומרת "תקרת השימוש
 ההוגן" בלי מספר. **אחוזים מותרים**: הודעת 75%, 90% ו-100% (רק למי שחצה/תה את הרכה בתוך שיחה) אחרי התשובה
 (`maybeFairUseNotice`, פעם אחת לסף לחודש דרך `gabriela_fair_use_notices`, הכתיבה
