@@ -6,7 +6,8 @@
 --
 -- 1. המרחק ירד ל-~11 ק"מ. על כל הפינים הקיימים הכלל פוסל רק את 70 האלה.
 -- 2. הן מנוקות כאן, ולא רק בלילה: הן ליד עסקאות של יבנה, בדוחות CMA.
--- 3. deal_parcel_pins_fill בודקת שוב כל לילה את הפינים **שלנו** (parcels_open).
+-- 3. deal_parcel_pins_fill בודקת שוב כל לילה את הפינים **שלנו** (parcels_open)
+--    מול הכלל כולו (deal_parcel_point), ולכן טעות כזו מתוקנת מעצמה.
 --
 -- הבדיקה: scripts/deal_parcel_pin_test.py. התיעוד: docs/parcels-open.md
 
@@ -39,7 +40,7 @@ revoke all on function public.deal_point_in_city(text, double precision, double 
   from public, anon, authenticated;
 grant execute on function public.deal_point_in_city(text, double precision, double precision) to service_role;
 
--- ‏אותו גוף כמו 20280622090000, ועוד בדיקת העיר החוזרת
+-- ‏אותו גוף כמו 20280622090000, והניקוי שואל את deal_parcel_point במקום להעתיק את תקרת ה-400
 create or replace function public.deal_parcel_pins_fill()
 returns jsonb
 language plpgsql
@@ -49,39 +50,23 @@ set statement_timeout to '120s'
 as $$
 declare
   v_cleared integer;
-  v_far     integer;
   v_filled  integer;
 begin
-  -- ‏חלקה שהגיעה ל-400 עסקאות אחרי שהראשונות בה כבר קיבלו פין: היא פרויקט
-  -- שלם, והפינים של מרכז החלקה (ורק הם) יורדים.
-  with big as (
-    select o.gush, o.helka
-      from public.market_deals_official o
-     where o.gush is not null and o.helka is not null
-     group by o.gush, o.helka
-    having count(*) >= 400 and bool_or(o.geocode_source = 'parcels_open')
-  )
-  update public.market_deals_official o
-     set lat = null, lng = null, geocode_source = null
-    from big b
-   where o.gush = b.gush and o.helka = b.helka and o.geocode_source = 'parcels_open';
-  get diagnostics v_cleared = row_count;
-
-  -- ‏בדיקת העיר חוזרת על הפינים שלנו: הכלל או הרוב בעיר משתנים אחרי שנקבעו
-  with far as materialized (
+  -- ‏כל פין שלנו נשאל שוב את הכלל עצמו: חלקה שהגיעה ל-400 עסקאות, עיר שהרוב
+  -- בה זז, שטח שהתעדכן. פין של כתובת או של GovMap אינו נבדק כאן.
+  with stale as materialized (
     select g.city, g.gush, g.helka
-      from (select o.city, o.gush, o.helka, min(o.lat) as lat, min(o.lng) as lng
+      from (select distinct o.city, o.gush, o.helka
               from public.market_deals_official o
-             where o.geocode_source = 'parcels_open'
-             group by o.city, o.gush, o.helka) g
-     where public.deal_point_in_city(g.city, g.lat, g.lng) is false
+             where o.geocode_source = 'parcels_open') g
+     where not exists (select 1 from public.deal_parcel_point(g.city, g.gush, g.helka))
   )
   update public.market_deals_official o
      set lat = null, lng = null, geocode_source = null
-    from far f
-   where o.city = f.city and o.gush = f.gush and o.helka = f.helka
+    from stale s
+   where o.city = s.city and o.gush = s.gush and o.helka = s.helka
      and o.geocode_source = 'parcels_open';
-  get diagnostics v_far = row_count;
+  get diagnostics v_cleared = row_count;
 
   with todo as materialized (
     select o.id, o.city, o.street, o.house_number, o.gush, o.helka, o.geocode_attempts
@@ -104,12 +89,12 @@ begin
    where o.id = t.id;
   get diagnostics v_filled = row_count;
 
-  return jsonb_build_object('filled', v_filled, 'cleared', v_cleared + v_far);
+  return jsonb_build_object('filled', v_filled, 'cleared', v_cleared);
 end;
 $$;
 
 comment on function public.deal_parcel_pins_fill() is
-  'משלימה פין לעסקאות רשמיות (deal_pin_for). cron לילי deal-parcel-pins. אינה מזיזה פין של כתובת.';
+  'משלימה פין לעסקאות רשמיות (deal_pin_for). ומורידה פין של חלקה שהכלל כבר פוסל. cron לילי deal-parcel-pins. אינה מזיזה פין של כתובת.';
 
 revoke all on function public.deal_parcel_pins_fill() from public, anon, authenticated;
 grant execute on function public.deal_parcel_pins_fill() to service_role;
