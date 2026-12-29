@@ -43,7 +43,7 @@ const log = (n, m) => (G.last = n + ': ' + m);
 const fail = (n, m) => { G.failed[n] = m; delete G.file[n]; G.save(); return log(n, 'FAIL ' + m); };
 async function go(name, from, o) {
   const names = [name].concat(o.alias || []).map(G.nz); let el;
-  for (let i = 0; i < 16 && !el; i++) { const rs = G.results(o.addr); el = o.addr ? rs[0] : rs.find(b => names.includes(G.nz(G.tx(b)[0]))); if (!el) await sleep(400); }
+  for (let i = 0; i < 16 && !el; i++) { const rs = G.results(o.addr); el = o.addr ? rs.find(b => names.some(n => G.nz(G.tx(b).join(' ')).includes(n))) : rs.find(b => names.includes(G.nz(G.tx(b)[0]))); if (!el) await sleep(400); }
   if (!el) return fail(name, 'שם: לא נמצא בחיפוש. הוצעו: ' + G.results(o.addr).slice(0, 4).map(b => G.tx(b)[0]).join(', '));
   const r = el.getBoundingClientRect(); G.fire(r.x + r.width / 2, r.y + r.height / 2); await sleep(o.addr ? 4000 : 2500);
   let pk, prev = ''; for (let i = 0; i < 8; i++) { pk = G.pick(); const k = JSON.stringify(pk); if (pk.pts.length && k === prev) break; prev = k; await sleep(900); }
