@@ -2,6 +2,7 @@
 // בקובץ נפרד כדי שהבדיקה תרוץ בלי לטעון את agent.ts. docs/gabriela-live-crm-plan.md
 
 import { stripSpeechMarkup } from "../_shared/tts.ts";
+import { asksAgain } from "../whatsapp-webhook/live-actions.ts";
 
 /** כמו בהודעה הקולית, אבל קישור נמחק ולא פוסל: בשיחה חייבים לומר משהו. */
 export function cleanForSpeech(text: string): string {
@@ -83,8 +84,18 @@ export class SpokenLimit {
 /** ‏staged: התשובה שאלה על פעולה שהוכנה באותו תור, ו"כן" עליה הוא עליה (openQuestion). */
 export type LiveMessage = { role: "user" | "assistant"; content: string; staged?: true };
 
+export const RESUMING = "ממשיכים.";
+/** כשהסוכן/ת שתק/ה. נדבק לתשובה שלפניו. */
+export const STILL_HERE = "אני כאן, אפשר להמשיך.";
+/** תשובה שנשמעה, בלי מה שהקוד הוסיף לה ובלי מילת הביניים ("אוקיי, רגע...") שלפניה. */
+export const questionText = (said: string): string =>
+  [RESUMING, STILL_HERE, ...LAST_MINUTE].reduce((t, s) => t.replace(s, ""), said).replace(/\s+/g, " ").trim().replace(/^(?:[^.?!:]{1,20}\.\.\.\s*)+/, "");
+const HOLDING = "בסדר, אני מחכה.", LISTENING = "כן, אני מקשיבה.";
+/** לפני השאלה שחוזרת אחרי "מה השאלה?". זה גם הסימן שלפיו התשובה אינה נספרת. */
+export const ASKED = "שאלתי:";
+
 /** ההודעות של ElevenLabs (צורת OpenAI) → ההיסטוריה והמשפט האחרון של הסוכן/ת. */
-export function splitMessages(raw: unknown, limit = 20): { history: LiveMessage[]; userText: string; turn: number; asked: boolean; resuming: boolean; all: LiveMessage[] } {
+export function splitMessages(raw: unknown, limit = 20): { history: LiveMessage[]; userText: string; turn: number; asked: boolean; reply: string; again: boolean; resuming: boolean; all: LiveMessage[] } {
   const all: LiveMessage[] = [];
   for (const m of Array.isArray(raw) ? raw : []) {
     if (m?.role !== "user" && m?.role !== "assistant") continue; // ההוראות יושבות ב-SYSTEM_STATIC
@@ -104,16 +115,27 @@ export function splitMessages(raw: unknown, limit = 20): { history: LiveMessage[
   const resuming = tail.includes(RESUME_TEXT);
   if (tail.some((t) => t !== RESUME_TEXT)) tail.splice(0, tail.length, ...tail.filter((t) => t !== RESUME_TEXT));
   // מספר התשובות שנאמרו. תור שנזרק ונשאל שוב נושא אותו מספר, ולכן "כן" תקף רק למה שנשאל לפניו
-  const turn = all.filter((m, i) => m.role === "assistant" && all[i - 1]?.role !== "assistant").length;
-  let last = "";
-  for (let i = all.length - 1; i >= 0 && all[i].role === "assistant"; i--) last = all[i].content + " " + last;
+  // "בסדר, אני מחכה" ו"שאלתי: ..." אינן תור: מה שנשאל לפניהן עדיין מחכה, וה"כן" שאחריהן הוא עליו
+  const blocks: string[] = [];
+  all.forEach((m, i) => {
+    if (m.role !== "assistant") return;
+    if (all[i - 1]?.role === "assistant") blocks.push(`${blocks.pop()} ${m.content}`);
+    else blocks.push(m.content);
+  });
+  const waits = (b: string) => [HOLDING, LISTENING].includes(questionText(b));
+  const replies = blocks.filter((b) => !waits(b) && !questionText(b).startsWith(ASKED));
+  const reply = replies.at(-1) || "";
+  const userText = tail.join(" ");
+  // "אוקיי" אחרי "בסדר, אני מחכה" הוא תשובה ל"אני מחכה" ולא אישור לשמור: שואלים שוב
+  const again = asksAgain(userText) || (waits(blocks.at(-1) || "") && plain(userText).every((w) => ACK.test(w)));
   // בקפיצות של 10 ולא חלון מחליק: תחילת ההיסטוריה חייבת להישאר זהה כדי שתיקרא מהמטמון
   const history = all.slice(Math.max(0, Math.ceil((all.length - limit) / 10) * 10));
   while (history.length && history[0].role !== "user") history.shift();
   if (history[0]?.content === RESUME_TEXT) history.shift();
-  return { history, userText: tail.join(" "), turn, asked: last.includes("?"), resuming, all };
+  return { history, userText, turn: replies.length, asked: reply.includes("?"), reply, again, resuming, all };
 }
 
+const plain = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ");
 const WAIT = /^(?:רגע|שנייה|שניה|דקה|חכי|תחכי)$/;
 // בלי "כן" ו"לא": הם תשובה להצעה, גם כשהיא לא נגמרה בסימן שאלה וגם ב"כן, רגע"
 const ACK = /^(?:רק|אוקיי|אוקי|או|קיי|קי|טוב|בסדר|אה+|אמ+|יופי|סבבה|הבנתי)$/;
@@ -126,15 +148,15 @@ const OPENER = /^(?:אני|אנחנו|מבקש|מבקשת|רוצה|צריך|צר
  * "אוקיי" אחרי שאלה שלה הוא תשובה, ולכן עובר למודל.
  */
 export function fillerReply(userText: string, history: readonly LiveMessage[]): string | null {
-  const said = userText.replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ");
+  const said = plain(userText);
   if (!said.every((w) => WAIT.test(w) || ACK.test(w) || OPENER.test(w))) return null;
   const last = history[history.length - 1];
   const asked = !last || /[?…]|\.\.\.\s*$/.test(last.content);
   const waiting = said.some((w) => WAIT.test(w));
   if (asked && !waiting) return null;
   // "בבקשה" ו"אני רוצה" בלי "רגע" ובלי משפט קטוע הם תשובה להצעה, גם כשהיא לא נגמרה בסימן שאלה
-  if (said.some((w) => OPENER.test(w))) return waiting || /(?:\.\.\.|…|-)\s*$/.test(userText) ? "כן, אני מקשיבה." : null;
-  return waiting ? "בסדר, אני מחכה." : "אני כאן. מה עוד לבדוק?";
+  if (said.some((w) => OPENER.test(w))) return waiting || /(?:\.\.\.|…|-)\s*$/.test(userText) ? LISTENING : null;
+  return waiting ? HOLDING : "אני כאן. מה עוד לבדוק?";
 }
 
 /**
