@@ -40,6 +40,8 @@ const WRITES: Record<string, "properties" | "clients" | "agenda" | "leads" | "ag
   ask_mentor: "",
   // יוצר הזמנה לחוות דעת וכרטיס לשליחה. ללקוח/ה הסוכן/ת שולח/ת בלחיצה
   request_review: "",
+  // הודעה לוואטסאפ של הסוכן/ת עצמו/ה: חצי משפט היה שולח אותה פעמיים
+  cma_send_whatsapp: "",
 };
 export const LIVE_WRITES: ReadonlySet<string> = new Set(Object.keys(WRITES));
 /** כלי הקריאה של השיחה הקולית. כאן ולא ב-gabriela-live-llm, כי גם gabriela-gaps קוראת אותם */
@@ -61,6 +63,7 @@ export const LIVE_READS = [
   "cma_report",
   "cma_report_address",
   "rent_cma_address",
+  "cma_recent",
   "building_developer_lookup",
   "planning_info",
   "planning_lookup",
@@ -101,7 +104,7 @@ export const savesSomething = (tool: string, input: Record<string, unknown>) =>
  * ב-24.12.2026 לקוח אחד נשמר רק בניסיון החמישי. **כלי שנכנס לכאן חייב לעצור ב-dryRun לפני הכתיבה הראשונה**
  * (gabriela_live_test בודק), אחרת הוא שומר בלי אישור.
  */
-export const CHECKED_BEFORE_YES: ReadonlySet<string> = new Set(["create_property", "create_client", "update_client", "create_showcase", "agenda_add", "attach_images", "external_exclusivity_upload", "import_properties_file", "import_leads_file"]);
+export const CHECKED_BEFORE_YES: ReadonlySet<string> = new Set(["create_property", "create_client", "update_client", "create_showcase", "agenda_add", "attach_images", "external_exclusivity_upload", "import_properties_file", "import_leads_file", "cma_send_whatsapp"]);
 
 /** ‏`cards`: מה שנשמר וקישורים לשליחה. עולים למסך גם כשהתשובה נקטעה. */
 export type LiveDone = { result: Record<string, unknown>; cards: ScreenCard[] };
@@ -145,11 +148,13 @@ const PLAIN = words("או אני אין בעיה את אותו אותה אותם
 export function isAssent(text: string, cancelling = false, named: ReadonlySet<string> = NONE): boolean {
   if (text.includes("?")) return false;
   const all = tokens(clean(text));
-  const yes = (t: string) => YES.has(t) || (cancelling && CANCEL.has(t));
+  const yes = (t: string) => YES.has(t) || (cancelling && CANCEL.has(t)) || (SEND.has(t) && named.has(t));
   return all.some(yes) && all.every((t) => yes(t) || PLAIN.has(t) || named.has(t));
 }
 const NONE: ReadonlySet<string> = new Set();
+const SEND = words("תשלחי שלחי לשלוח");
 
+const SEND_REPORT = words("תשלחי שלחי לשלוח לוואטסאפ בוואטסאפ הדוח");
 const TARGET = /^(client_id|property_id)$/;
 const FIELD_NAMES: [RegExp, string][] = [[/^(min|max)_price$/, "התקציב"], [/^price$/, "המחיר"], [/^phone$/, "הטלפון המספר"]];
 /**
@@ -157,6 +162,7 @@ const FIELD_NAMES: [RegExp, string][] = [[/^(min|max)_price$/, "התקציב"], 
  * "כן, את התקציב" הוא אולי רק חצי מהם, והמודל שואל.
  */
 export function namedInQuestion(pending: readonly { tool: string; input: Record<string, unknown> }[]): ReadonlySet<string> {
+  if (pending.length === 1 && pending[0].tool === "cma_send_whatsapp") return SEND_REPORT;
   if (pending.length !== 1 || !/^update_(client|property)$/.test(pending[0].tool)) return NONE;
   const keys = filled(pending[0].input).map(([k]) => k).filter((k) => !TARGET.test(k));
   const name = keys.length && FIELD_NAMES.find(([re]) => keys.every((k) => re.test(k)))?.[1];
@@ -206,6 +212,7 @@ const ASKED_AS: [RegExp, ReadonlySet<string>][] = [
   [/^(create_property|create_client|add_lead)$/, words("לשמור לפתוח לרשום לאשר")],
   [/^(update_property|update_client)$/, words("לשמור לעדכן לשנות לאשר")],
   [/^agenda_add$/, words("לקבוע לרשום לשמור לאשר")],
+  [/^cma_send_whatsapp$/, words("לשלוח לאשר")],
   [/^agenda_update$/, words("להזיז לדחות לסמן לעדכן לאשר")],
 ];
 const TAKE_DOWN = words("להוריד לסמן להעביר לבטל לאשר");
@@ -295,6 +302,8 @@ export function savedSentence(tool: string, input: Record<string, unknown>, resu
     case "update_client":
     case "set_client_status":
       return r.full_name ? `הכרטיס של ${r.full_name} עודכן.` : null;
+    case "cma_send_whatsapp":
+      return `שלחתי לך לוואטסאפ את הדוח על ${r.title}.`;
     case "add_lead":
       return "הליד נשמר בלידים שלך.";
     case "agenda_add":
