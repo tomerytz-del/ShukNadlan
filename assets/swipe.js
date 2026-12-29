@@ -289,7 +289,7 @@
     img.removeAttribute('data-pend');
     var u = img.getAttribute('data-u'), s = sized(u, srcW(u));
     if (s !== u) img.setAttribute('data-orig', u);
-    img.src = s;
+    setSrc(img, s);
     watchFit(img);
   }
   document.addEventListener('load', function (e) {
@@ -430,6 +430,9 @@
     if (lean()) set = sized(u, 400) + ' 400w';
     return 'src="' + esc(src) + '" srcset="' + esc(set) + '" sizes="100vw"' + (src !== u ? ' data-orig="' + esc(u) + '"' : '');
   }
+  /* כל החלפת תמונה על תג קיים עוברת כאן: ‏srcset (רק לתמונה הראשונה, heroAttr) גובר על src, ובלי להסיר
+     אותו המונה מתקדם והתמונה נשארת קפואה (תומר 29.12.2026) */
+  function setSrc(img, url) { img.removeAttribute('srcset'); img.removeAttribute('sizes'); img.src = url; }
   function preloadHero(u) {
     if (!u) return;
     var w = heroW(), href = sized(u, w);
@@ -636,7 +639,7 @@
     if (!t || t.tagName !== 'IMG' || !t.hasAttribute('data-fb')) return;
     // קודם המקור בגודל מלא (פעם אחת), ורק אם גם הוא נכשל - הגרדיאנט
     var orig = t.getAttribute('data-orig');
-    if (orig) { t.removeAttribute('data-orig'); t.src = orig; return; }
+    if (orig) { t.removeAttribute('data-orig'); setSrc(t, orig); return; }
     var cd = t.classList.contains('sw-cimg') && t.closest('.sw-card');
     if (cd && cd.getAttribute('data-fit') === 'pending') cd.removeAttribute('data-fit');
     var box = document.createElement('div');
@@ -2896,7 +2899,7 @@
       if (s !== u) img.setAttribute('data-orig', u); else img.removeAttribute('data-orig');
       img.setAttribute('data-watch', '');
       var same = img.getAttribute('src') === s;   // אותה כתובת: אין אירוע load
-      img.src = s;
+      setSrc(img, s);
       // החלון של הקרוסלה זז רק אחרי שהתמונה שביקשו הגיעה (‏warm מוותרת על מה שכבר התבקש). המאזין
       // יוצא גם בשגיאה, כדי שלא יישאר תלוי על הצומת המשותף
       var adv = function () { var cc = cur(); if (cc && cc.p && img.getAttribute('data-u') === u) warmCarousel(cc); };
