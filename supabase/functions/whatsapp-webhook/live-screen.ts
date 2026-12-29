@@ -17,6 +17,8 @@ export type LiveScreen = {
   show(cards: readonly ScreenCard[], totals?: readonly number[]): number;
   open(card: string): Promise<Record<string, unknown>>;
   openForm(form: string, deal?: string): Record<string, unknown>;
+  /** כל תוצאה של כלי, אחרי שרץ: מה לזכור לתור הבא, ודוח שעלה למסך. */
+  seen(tool: string, input: Record<string, unknown>, result: Record<string, unknown>): void;
 };
 
 /** כל total בתוצאה, גם מקונן: create_client מחזיר אותו ב-matches_now, ו-confirm_action בתוך results. */

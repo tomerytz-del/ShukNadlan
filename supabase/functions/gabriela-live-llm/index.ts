@@ -23,6 +23,8 @@ import { timingSafeEqual } from "../_shared/meta-leads.ts";
 import { paidSubscriptionOk } from "../_shared/paid-tier.ts";
 import { formCard, type LiveScreen, type ScreenCard } from "../whatsapp-webhook/live-screen.ts";
 import { rowsToFix, alreadyDone, isAssent, isCancel, LIVE_READS, LIVE_WRITES, type LiveFiles, type LiveWrites, namedInQuestion, plainSaveQuestion, requestAfterYes, sameInput, savedSentence, within } from "../whatsapp-webhook/live-actions.ts";
+import { CMA_OFFER, CMA_SAID, CMA_TAP_OFFER, cmaAskLine, cmaTapLine, type FactNote, factNote, mergeNotes, notesText } from "../whatsapp-webhook/cma-live.ts";
+import { cmaSendCheck } from "../whatsapp-webhook/agent.ts";
 import { actionsNote, asManyAsSaid, filesNote, knownNote, type LiveAction, type LiveContext, type LiveItem, liveItems, openQuestion, pickCards, resumeNote, said } from "./items.ts";
 import { ASKED, MAX_SENTENCES, chunk, fillerReply, forVoice, lastMinute, type LiveMessage, questionText, recapOf, RESUME_TEXT, SentenceBuffer, SpokenLimit, splitMessages, STILL_HERE } from "./speech.ts";
 
@@ -147,7 +149,31 @@ Deno.serve(async (req: Request) => {
       turn.open = card;
       return { ok: true, opening: card.title };
     },
+    seen(tool, input, result) {
+      const note = factNote(tool, input, result);
+      if (note) {
+        found.push(note);
+        // מיד ולא בסוף: התור הבא יכול להגיע לפני שהתור הזה נגמר
+        notesSaved = notesSaved.then(async () => {
+          const { error } = await supabase.from("gabriela_live_calls").update({ notes: mergeNotes(await notesP, found) }).eq("id", callId);
+          if (error) console.error("live notes failed", error.code);
+        });
+      }
+      if (!/^(cma_report|cma_report_address|rent_cma_address)$/.test(tool) || !result.cma_report_id || result.cma_reused) return;
+      if (!reportId) facts.add(CMA_SAID);
+      reportId = String(result.cma_report_id);
+      // כבר עכשיו, במקביל לניסוח: ElevenLabs מתחילה לדבר רק כשהתשובה נגמרת
+      sendCheck = cmaSendCheck(supabase, agent, { report_id: reportId }, screen).catch(() => ({ ok: false }));
+    },
   };
+  /** מה שהכלים החזירו בשיחה. לחוד מהשיחה: עד המיגרציה העמודה חסרה, ואז אין זיכרון ואין כשל. */
+  const notesP = Promise.resolve(supabase.from("gabriela_live_calls").select("notes").eq("id", callId).maybeSingle())
+    .then(({ data }) => (data?.notes || []) as FactNote[]);
+  const found: FactNote[] = [];
+  let notesSaved: Promise<void> = Promise.resolve();
+  let reportId: string | null = null;   // דוח שהוכן בתור הזה, ועוד לא דובר על שליחה שלו
+  let sendCheck: Promise<Record<string, unknown>> | undefined;
+  let askLine = "לאשר?";
 
   const limit = new SpokenLimit();
   const pinned: ScreenCard[] = []; // מה שנשמר עכשיו: עולה תמיד, גם כשהתשובה נקטעה
@@ -170,6 +196,7 @@ Deno.serve(async (req: Request) => {
   };
   const writes: LiveWrites = {
     async stage(tool, input, check) {
+      if (tool === "cma_send_whatsapp") reportId = null;
       const ran = (await assent()).clean ? (await justRan()).filter((a) => a.tool === tool && within(input, a.input)).map((a) => a.id!) : [];
       if (alreadyDone(await actsP, tool, input) || (ran.length && (await resultsOf(ran)).every((r) => r.result.ok === true))) {
         return { ok: true, already_saved: true, note: "זה כבר נשמר בשיחה הזו, עם אותם פרטים. לא לשאול עליו שוב ולא לחכות לאישור: להמשיך עכשיו למה שביקשו במשפט האחרון." };
@@ -182,11 +209,16 @@ Deno.serve(async (req: Request) => {
       // עיר חסרה, כפילות, מועד שעבר: נאמרים עכשיו, במקום שאלה שה"כן" עליה ייכשל
       const checked = await check?.();
       if (checked && checked.ok !== true) {
+        if (checked.needs_tap && !unpublish) readyLine = cmaTapLine(String(checked.title));
         return unpublish ? { ...checked, note: "גם פרסום הנכס שנשמר ירד מהשאלה: לשאול עליו אחר כך." } : checked;
       }
       const { data, error } = await supabase.rpc("gabriela_live_stage", { p_call_id: callId, p_turn: turnNo, p_at: at, p_tool: tool, p_input: input });
       if (error) console.error("live stage failed", error.code, error.message);
       if (!data) return { ok: false, error: "לא הצלחתי להכין את השמירה. שום דבר לא נשמר. אפשר לבקש שוב." };
+      // רק כשהשליחה היא כל מה שמחכה: "כן" על שאלה שמזכירה רק אותה היה מבצע גם את השאר
+      const sending = tool === "cma_send_whatsapp" && !staged ? cmaAskLine(String(checked?.title)) : "";
+      askLine = sending || "לאשר?";
+      readyLine = sending && !unpublish && !claimed ? sending : null;
       staged = true;
       // רק שורה שזהה למה שנשמע: פגישה שנייה מאותה בקשה, או מחיר שתוקן בה, עוד לא נשמעו
       const said = before.filter((a) => a.tool === tool && (asked || a.heard));
@@ -209,6 +241,7 @@ Deno.serve(async (req: Request) => {
         ok: true,
         waiting_for_yes: true,
         note: "עוד לא בוצע. לסכם במשפט אחד את כל מה שהוכן עכשיו ולסיים בשאלה." +
+          (tool === "cma_send_whatsapp" ? ` על הדוח לומר במפורש: "${cmaAskLine(String(checked?.title))}"` : "") +
           (spoken.length ? ` לפני הסיכום שלך נאמר כבר: "${spoken.join(" ")}" לא לחזור על זה ולא לשאול על זה.` : "") +
           (unpublish && tool !== "set_property_status" ? " פרסום הנכס שנשמר ירד מהשאלה: לשאול עליו אחר כך." : "") +
           (/^agenda_/.test(tool) ? " אם הלקוח מקבל על זה הודעה (ברירת המחדל כשיש לקוח או ליד ומועד) - לומר גם את זה." : "") +
@@ -410,7 +443,7 @@ Deno.serve(async (req: Request) => {
       supabase.from(table).select("note").eq("agent_id", agent.id).eq("source", "crm").not("note", "is", null)
         .gte("created_at", new Date(arrivedAt - 30 * 60_000).toISOString()).order("created_at", { ascending: false }).limit(2)
     ),
-  ]).then(([acts, seen, images, docs, ...jobs]) => [knownNote(seen.data || []), filesNote(images, docs.data || [], jobs.flatMap((j) => j.data || [])), context && resumeNote(context, resuming), actionsNote(acts, turnNo)].filter(Boolean).join("\n\n"));
+  ]).then(async ([acts, seen, images, docs, ...jobs]) => [notesText(await notesP), knownNote(seen.data || []), filesNote(images, docs.data || [], jobs.flatMap((j) => j.data || [])), context && resumeNote(context, resuming), actionsNote(acts, turnNo)].filter(Boolean).join("\n\n"));
   const unopened = supabase.from("gabriela_live_items").update({ open_at: null }).eq("call_id", callId).not("open_at", "is", null)
     .then(({ error }) => { if (error) console.error("live unopen failed", error.message); });
   const enc = new TextEncoder();
@@ -445,6 +478,7 @@ Deno.serve(async (req: Request) => {
           touched,
           unopened,
           unstaged,
+          notesSaved,
           recordTurnTiming(supabase, {
             ...buildTimingRow({
               agentId: agent.id,
@@ -520,12 +554,23 @@ Deno.serve(async (req: Request) => {
             confirmNow: findings.length
               ? undefined
               : assent().then(({ ready, yes }) => yes && plainSaveQuestion(questionText(reply), ready)),
-            confirmedLine: () => readyLine,
+            readyLine: () => {
+              const line = readyLine;
+              readyLine = null;
+              return line;
+            },
           });
           if (staged && final === TURN_INCOMPLETE) await dropStaged();
           sentences.flush();
+          // ההצעה לשלוח נשאלת בקוד, והשליחה כבר מוכנה: "כן" אחד מספיק. לא כשהיא שאלה משהו אחר
+          if (reportId && !staged && !hungUp && final !== TURN_INCOMPLETE && !answer.includes("?")) {
+            const input = { report_id: reportId };
+            const offer = await writes.stage("cma_send_whatsapp", input, () => sendCheck!);
+            if (offer.waiting_for_yes) say(CMA_OFFER);
+            else if (offer.needs_tap) say(CMA_TAP_OFFER);
+          }
           // בלי שאלה "כן" לא יתקבל (asked), והשמירה הייתה נתקעת
-          if (staged && !answer.includes("?")) say("לאשר?");
+          if (staged && !answer.includes("?")) say(askLine);
         }
         sentences.flush();
       } catch (err) {

@@ -1,4 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { cmaRequestId } from "./cma-request.ts";
+import { cmaRowPlace, cmaRows, sendCmaReport } from "./cma-send.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import type Anthropic from "npm:@anthropic-ai/sdk@0.120.0";
 import {
@@ -3009,6 +3011,16 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
       const typed = String(msg.text?.body || "").trim();
       if (typed === RESTORE_COMMAND && !forwardedPrefix(msg)) {
         await restoreLessNotifs(from, agent.id, null);
+        return;
+      }
+      // הכפתור מהשיחה הקולית (cma-send.ts): ההודעה פתחה את החלון, והדוח יוצא בלי מודל
+      const reportKey = forwardedPrefix(msg) ? null : cmaRequestId(typed);
+      if (reportKey) {
+        const row = (await cmaRows(supabase, agent.id, 200)).find((r) => r.id.startsWith(reportKey));
+        const sent = !!row && await sendCmaReport(supabase, agent.id, from, row);
+        if (!sent) await reply(from, row ? "לא הצלחתי לשלוח את הדוח עכשיו. אפשר ללחוץ על הכפתור שוב בעוד רגע." : "הדוח הזה כבר לא קיים. אפשר לבקש ממני דוח חדש, עם הכתובת.", agent.id);
+        conv.history = [...conv.history, { role: "user", content: typed }, { role: "assistant", content: sent ? `שלחתי את דוח ה-CMA: ${cmaRowPlace(row!)}.` : "הדוח לא נשלח." }];
+        await saveConversation(agent.id, from, conv);
         return;
       }
       if (typed && !forwardedPrefix(msg)) {
