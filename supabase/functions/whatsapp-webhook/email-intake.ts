@@ -20,6 +20,7 @@
 // שמגיעים ממנה מיילים אוטומטיים היא הדרך הקצרה ללולאה.
 // ============================================================================
 
+import { insideWindow } from "./wa-window.ts";
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import type Anthropic from "npm:@anthropic-ai/sdk@0.120.0";
 import PostalMime from "npm:postal-mime@2.7.6";
@@ -605,18 +606,6 @@ export function historySummary(mail: ParsedMail, attachments = "", findings: Inj
 // ---------------------------------------------------------------------------
 // שליחה
 // ---------------------------------------------------------------------------
-
-/** האם הסוכן/ת כתב/ה לבוט ב-23 השעות האחרונות — כלומר טקסט חופשי יגיע. */
-async function insideWindow(sb: SupabaseClient, phone: string): Promise<boolean> {
-  const since = new Date(Date.now() - 23 * 60 * 60 * 1000).toISOString();
-  const { data } = await sb.from("whatsapp_messages")
-    .select("id")
-    .eq("wa_phone", phone)
-    .eq("direction", "in")
-    .gte("created_at", since)
-    .limit(1);
-  return !!(data && data.length);
-}
 
 /**
  * ‏בתוך החלון — התשובה המלאה, כמו כל תשובה של העוזר. מחוצה לו — התבנית

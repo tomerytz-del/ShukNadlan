@@ -208,8 +208,9 @@ import {
   type OutboxItem,
 } from "./lookup_turn.ts";
 import { agendaCut, SCREEN_CARDS } from "./agenda-cut.ts";
-import { CMA_LIVE_TOOLS, CMA_ON_SCREEN, cmaCard, cmaEmpty, cmaKind, cmaMatches, cmaTapLine, sameSubject, similarDeals } from "./cma-live.ts";
-import { CMA_BUTTON_BODY, CMA_BUTTON_LABEL, CMA_LINK_COLS, type CmaLinkRow, cmaRowPlace, cmaRows, cmaTapCard, insideWindow, sendCmaReport } from "./cma-send.ts";
+import { CMA_LIVE_TOOLS, CMA_ON_SCREEN, cmaCard, cmaAskLine, cmaEmpty, cmaKind, cmaMatches, cmaTapLine, LAND_RE, sameSubject, similarDeals } from "./cma-live.ts";
+import { CMA_BUTTON_BODY, CMA_BUTTON_LABEL, cmaRow, cmaRowEmpty, cmaRowPlace, cmaRows, cmaTapCard, sendCmaReport } from "./cma-send.ts";
+import { insideWindow } from "./wa-window.ts";
 import { changedList, CHECKED_BEFORE_YES, CONFIRM_ACTION_TOOL, confirmedInput, confirmedOutbox, type LiveFiles, type LiveWrites, outboxCards, rowsToFix, savedCards, savesSomething } from "./live-actions.ts";
 import { agendaCards, allClientsCard, clientCard, type LiveScreen, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard, type ScreenCard, totalsIn } from "./live-screen.ts";
 export type { OutboxItem };
@@ -1343,9 +1344,9 @@ const TOOLS: Anthropic.Tool[] = [
         limit: { type: "integer", description: "כמה עסקאות להחזיר. ברירת מחדל 5, מקסימום 50." },
         sort: {
           type: "string", enum: ["recent", "price_desc", "price_asc"],
-          description: "\"הכי יקרות\" = price_desc, \"הכי זולות\" = price_asc. ברירת מחדל: האחרונות, ומהן אי אפשר לדעת מה היקרות.",
+          description: "\"הכי יקרות\" = price_desc, \"הכי זולות\" = price_asc. ברירת מחדל: האחרונות, ומהן אי אפשר לדעת מה היקרות. לא חל עם gush.",
         },
-        rooms: { type: "number", description: "מספר חדרים מדויק, כשביקשו (3, 3.5)." },
+        rooms: { type: "number", description: "מספר חדרים מדויק, כשביקשו (3, 3.5). לא חל עם gush." },
         property_type: {
           type: "string",
           description: "סינון לסוג נכס כפי שהוא במאגר: דירה, בנין או קרקע.",
@@ -6481,7 +6482,7 @@ async function townDeals(ctx: ToolContext, city: string, input: Record<string, u
   const total = Number(data?.total_found) || 0;
   if (error || data?.error || !total || total > TOWN_MAX) return null;
   const similar = similarDeals(data.deals, {
-    rooms: Number(input.rooms) || null, size: Number(input.size_sqm) || null, house: isHouse(type), land: /מגרש|קרקע|נחלה|משק/.test(type),
+    rooms: Number(input.rooms) || null, size: Number(input.size_sqm) || null, house: isHouse(type), land: LAND_RE.test(type),
   });
   const prices = similar.map((d) => Number(d.sale_price)).filter(Boolean);
   return {
@@ -6525,7 +6526,7 @@ async function toolCmaReportAddress(ctx: ToolContext, input: Record<string, unkn
     if (!(await knownNotPaid(ctx))) {
       const type = String(input.property_type || "").trim();
       const commercial = COMMERCIAL_TYPE_RE.test(type);
-      const land = /מגרש|קרקע|נחלה|משק/.test(type);
+      const land = LAND_RE.test(type);
       const missing = [
         !type && "סוג הנכס (דירה, דירת גן, פנטהאוז, בית פרטי, חנות, משרד...)",
         !houseNumber && !byParcel && !point && "מספר בית",
@@ -6798,12 +6799,11 @@ async function cmaButton(
   const rent = report.mode === "rent";
   if (ctx.screen) {
     // אותו דוח שוב באותה שיחה: הקישור הקיים, ולכן גם כרטיס אחד
-    const since = Date.now() - 30 * 60_000;
-    const same = (await cmaRows(ctx.supabase, ctx.agent.id, 8).catch(() => []))
-      .find((r) => Date.parse(r.created_at) > since && (r.mode === "rent") === rent && sameSubject(r.subject, subject));
+    const same = (await cmaRows(ctx.supabase, ctx.agent.id, 8, Date.now() - 30 * 60_000).catch(() => []))
+      .find((r) => (r.mode === "rent") === rent && sameSubject(r.subject, subject));
     if (same) {
       ctx.screen.push(cmaCard(subject, rent, `${SITE_BASE_URL}/cma?k=${same.id}`));
-      return { cma_report_id: same.id, cma_reused: true, cma_link_guidance: "זה הדוח שכבר על המסך. לענות רק על מה ששאלו עכשיו, ולא לחזור על ההערכה." };
+      return { cma_report_id: same.id, cma_link_guidance: CMA_ON_SCREEN };
     }
   }
   const { data, error } = await ctx.supabase.rpc("cma_link_create", {
@@ -6827,12 +6827,12 @@ async function cmaButton(
 /** דוחות שכבר הוכנו (שיחה חיה). הסינון לפי agent_id הוא ההרשאה: הכלי רץ ב-service_role. */
 async function toolCmaRecent(ctx: ToolContext, input: Record<string, unknown>) {
   const query = String(input.query || "").trim();
-  const all = await cmaRows(ctx.supabase, ctx.agent.id, 40).catch(() => null);
+  const all = await cmaRows(ctx.supabase, ctx.agent.id, query ? 40 : 12).catch(() => null);
   if (!all) return { ok: false, error: "לא הצלחתי לקרוא את הדוחות." };
   // אותו דוח שהורץ כמה פעמים - רק האחרון. שתי דירות באותו בניין הן שני דוחות
   const seen = new Set<string>();
   const rows = all.filter((r) => {
-    if (r.cov === "no_location") return false; // נשמרו לפני שדוח ריק הפסיק לקבל קישור
+    if (cmaRowEmpty(r)) return false; // נשמרו לפני שדוח ריק הפסיק לקבל קישור
     const key = `${cmaRowPlace(r)}|${cmaKind(r.subject)}`;
     if (seen.has(key) || (query && !cmaMatches(query, r.subject))) return false;
     seen.add(key);
@@ -6859,23 +6859,20 @@ async function toolCmaRecent(ctx: ToolContext, input: Record<string, unknown>) {
  * כפתור עם הודעה מוכנה (cma-send.ts), ולא נאמר "שלחתי".
  */
 async function toolCmaSendWhatsapp(ctx: ToolContext, input: Record<string, unknown>) {
-  const id = String(input.report_id || "").trim();
-  const [{ data }, { data: member }] = await Promise.all([
-    /^[0-9a-f]{32}$/.test(id)
-      ? ctx.supabase.from("cma_links").select(CMA_LINK_COLS).eq("id", id).eq("agent_id", ctx.agent.id).gt("expires_at", new Date().toISOString()).maybeSingle()
-      : Promise.resolve({ data: null }),
+  const [row, { data: member }] = await Promise.all([
+    cmaRow(ctx.supabase, ctx.agent.id, String(input.report_id || "").trim()).catch(() => null),
     ctx.supabase.from("agency_members").select("phone_e164").eq("id", ctx.agent.id).maybeSingle(),
   ]);
-  const row = data as unknown as CmaLinkRow | null;
   if (!row) return { ok: false, error: "אין דוח כזה. למצוא את ה-report_id ב-cma_recent, או להכין את הדוח." };
   const phone = String(member?.phone_e164 || "").trim();
   if (!phone) return { ok: false, error: "אין לך מספר וואטסאפ מחובר במערכת. הדוח על המסך, ואפשר לשתף אותו משם." };
   const title = cmaRowPlace(row);
   if (!(await insideWindow(ctx.supabase, phone))) {
     ctx.screen?.push(cmaTapCard(row));
-    return { ok: false, needs_tap: true, title, error: `הדוח לא נשלח. לומר בדיוק: "${cmaTapLine(title)}" לא לומר "שלחתי".` };
+    const say = cmaTapLine(title);
+    return { ok: false, needs_tap: true, say_line: say, error: `הדוח לא נשלח. לומר בדיוק: "${say}" לא לומר "שלחתי".` };
   }
-  if (ctx.dryRun) return { ok: true, title };
+  if (ctx.dryRun) return { ok: true, ask_line: cmaAskLine(title) };
   return await sendCmaReport(ctx.supabase, ctx.agent.id, phone, row)
     ? { ok: true, title }
     : { ok: false, error: "וואטסאפ לא קיבל את ההודעה. לומר שהדוח על המסך, ושאפשר לשתף אותו משם." };
@@ -6955,6 +6952,7 @@ function rentCmaSummary(report: Record<string, unknown>, limit: number) {
   return {
     ok: true,
     report_type: "rent_asking_prices",
+    unit: commercial ? "₪ למ\"ר לחודש, מבוקש" : "₪ לחודש, מבוקש",
     basis_guidance:
       "זה דוח שכירות: ההשוואה היא למחירים **מבוקשים** במודעות שכירות פעילות באתר וביד2/מדלן, " +
       "לא לחוזים שנחתמו. יש לומר זאת במפורש בתשובה. " +
@@ -7511,7 +7509,9 @@ async function toolMarketDealsLookup(ctx: ToolContext, input: Record<string, unk
   // הניסוח נגזר מהחלון שנשאל (months), לא קבוע: בחלון של 6 או 24 חודשים
   // "בשנה האחרונה" היה שגוי.
   const period = lastPeriodPhrase(Number(res.months) || 24);
-  const guidance = deals.length === 0 && outsideN > 0
+  const roomsNote = deals.length === 0 && input.rooms
+    ? `החיפוש היה רק לדירות של ${input.rooms} חדרים בדיוק. לומר זאת, ולהציע לחפש בלי מספר החדרים. ` : "";
+  const guidance = roomsNote + (deals.length === 0 && outsideN > 0
     ? "בחלון שביקשו (" + period + ", מ-" + String(res.oldest_considered || "") + ") אין עסקה, **אבל לרחוב יש " + outsideN + " עסקאות במאגר לפניו**: " +
       "street_outside_window מראה כמה, ומתי (first_sold_at עד last_sold_at). " +
       "אמור/י זאת במפורש במקום \"לא מצאתי\": \"" + period + " אין, אבל יש " + outsideN + " עסקאות ברחוב מתקופה קודמת\", " +
@@ -7540,8 +7540,9 @@ async function toolMarketDealsLookup(ctx: ToolContext, input: Record<string, unk
       (res.neighborhood_from_street ? "השם נשלח כרחוב, אבל הוא שכונה ולא רחוב - אמור/י זאת בקצרה. " : "") +
       "אל תציג/י מרחקים."
     : res.mode === "city"
-    ? "אלה העסקאות האחרונות **בעיר כולה**, לא ברחוב מסוים. אל תציג/י מרחקים."
-    : "";
+    ? "אלה העסקאות " + (res.order === "price_desc" ? "היקרות ביותר" : res.order === "price_asc" ? "הזולות ביותר" : "האחרונות") +
+      " **בעיר כולה**, לא ברחוב מסוים. אל תציג/י מרחקים."
+    : "");
 
   return {
     ok: true,
@@ -7628,6 +7629,9 @@ async function dealsByParcel(ctx: ToolContext, input: Record<string, unknown>) {
     nearby_radius_meters: nearby?.radius_meters,
     nearby_total: nearby?.total_found,
     nearby: nearby?.deals,
+    ...(input.sort || input.rooms
+      ? { order_guidance: "בגוש וחלקה המיון והחדרים לא חלו: אלה העסקאות האחרונות, בכל מספר חדרים. לומר זאת, ולא לקרוא להן היקרות. לשאלה כזו - חיפוש לפי שכונה או כתובת." }
+      : {}),
     // שטח החלקה הרשום (= המגרש, בבית צמוד קרקע), הסטטוס והיישוב - מהשכבה של מפ"י
     parcel_area_sqm: layer?.legal_area ?? undefined,
     parcel_status: layer?.status ?? undefined,

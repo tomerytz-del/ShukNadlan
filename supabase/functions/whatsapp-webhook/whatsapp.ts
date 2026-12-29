@@ -47,7 +47,7 @@ const PHONE_NUMBER_ID = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID") || "";
    (שורת שגיאה ביומן), ולא נשבר. בלי `WHATSAPP_PUBLIC_PHONE_NUMBER_ID` אין
    מספר ציבורי וההתנהגות זהה לזו של לפני. ‏docs/whatsapp-public-bot.md,
    "שני מספרים". */
-const PUBLIC_PHONE_NUMBER_ID = (Deno.env.get("WHATSAPP_PUBLIC_PHONE_NUMBER_ID") || "").trim();
+export const PUBLIC_PHONE_NUMBER_ID = (Deno.env.get("WHATSAPP_PUBLIC_PHONE_NUMBER_ID") || "").trim();
 
 type SenderStore = { run<T>(id: string, fn: () => T): T; getStore(): string | undefined };
 let senderStore: SenderStore | null = null;

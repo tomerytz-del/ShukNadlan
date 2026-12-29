@@ -271,6 +271,7 @@ begin
            and o.sold_at < v_cutoff
            and (p_property_type is null
                 or o.property_type is not distinct from p_property_type)
+           and (p_rooms is null or o.rooms = p_rooms)
            and (public.property_text_key(o.street) = v_st_key
                 or (not v_exact_any
                     and length(coalesce(v_st_key, '')) >= 3

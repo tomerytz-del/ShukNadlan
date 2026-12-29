@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { cmaRequestId } from "./cma-request.ts";
-import { cmaRowPlace, cmaRows, sendCmaReport } from "./cma-send.ts";
+import { cmaRow, cmaRowPlace, sendCmaReport } from "./cma-send.ts";
+import { ASSISTANT_PHONE } from "./wa-window.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import type Anthropic from "npm:@anthropic-ai/sdk@0.120.0";
 import {
@@ -1854,10 +1855,6 @@ async function handlePublicMessage(msg: Record<string, any>): Promise<void> {
 // גבריאלה באנשי הקשר
 // ---------------------------------------------------------------------------
 
-// המספר העסקי של העוזרת של הסוכנים - אותו מספר כמו ASSISTANT_WA_NUMBER ב-crm.js.
-// מזהה ציבורי ולא סוד; המשתנה קיים כדי שהחלפת מספר ב-Meta לא תחכה לפריסה של קוד.
-const ASSISTANT_PHONE = (Deno.env.get("WHATSAPP_DISPLAY_NUMBER") || "972532494740")
-  .replace(/\D/g, "");
 // המספר הציבורי של גבריאלה לגולשים (מ-10.11.2026) - אותו מספר כמו NUMBER
 // ב-assets/bot-link.js. זה מה שכרטיס איש הקשר נושא: הכרטיס אומר "כך תמצאו
 // אותי בחיפוש הבא", והחיפוש הבא הוא במספר הציבורי.
@@ -3016,7 +3013,7 @@ async function handleMessage(msg: Record<string, any>): Promise<void> {
       // הכפתור מהשיחה הקולית (cma-send.ts): ההודעה פתחה את החלון, והדוח יוצא בלי מודל
       const reportKey = forwardedPrefix(msg) ? null : cmaRequestId(typed);
       if (reportKey) {
-        const row = (await cmaRows(supabase, agent.id, 200)).find((r) => r.id.startsWith(reportKey));
+        const row = await cmaRow(supabase, agent.id, reportKey);
         const sent = !!row && await sendCmaReport(supabase, agent.id, from, row);
         if (!sent) await reply(from, row ? "לא הצלחתי לשלוח את הדוח עכשיו. אפשר ללחוץ על הכפתור שוב בעוד רגע." : "הדוח הזה כבר לא קיים. אפשר לבקש ממני דוח חדש, עם הכתובת.", agent.id);
         conv.history = [...conv.history, { role: "user", content: typed }, { role: "assistant", content: sent ? `שלחתי את דוח ה-CMA: ${cmaRowPlace(row!)}.` : "הדוח לא נשלח." }];
