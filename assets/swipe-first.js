@@ -85,8 +85,9 @@
   }
   function settle() {
     if (!box) return;
-    var n = Math.min(want, ph.length - 1), im = warm(n, false);
+    var n = Math.min(want, ph.length - 1);
     if (n === at) return;
+    var im = warm(n, false);
     if (im && !im.complete) { im.addEventListener('load', settle, { once: true }); return; }
     at = n;
     setImg(img, ph[n]);
@@ -95,12 +96,12 @@
   }
 
   /* לחיצה לפני ש-swipe.js מוכן: נשמרת האחרונה ומבוצעת ב-take(). בלי זה הכפתור נראה חי ולא עושה כלום */
-  var DETAILS = '#swTopCard [data-up]';
+  var DETAILS = '.sw-top-card [data-up]';
   /* טבעת על מה שנלחץ, עד שהלחיצה מבוצעת (‏.is-asked ב-swipe.css). רק על האחרון, כי רק הוא יבוצע */
   function ask(sel) {
     asked = sel;
     unmark();
-    (sel === DETAILS ? box : document).querySelectorAll(sel === DETAILS ? '[data-up]' : sel).forEach(function (b) {
+    document.querySelectorAll(sel).forEach(function (b) {
       b.classList.add('is-asked');
       b.setAttribute('aria-busy', 'true');
     });
