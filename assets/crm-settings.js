@@ -832,6 +832,7 @@ const NOTIF_LESS_KEPT = new Set([
   'security_alert',
   'budget_alert',
   'ops_alert',
+  'passkey_added',
 ]);
 
 function notifTypeTitle(type){

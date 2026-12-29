@@ -3,7 +3,8 @@
 --   1. שינוי סיסמה מוחק את כל המפתחות של אותו/ה משתמש/ת, כמו המכשירים הזכורים
 --      (mfa_devices_on_password_change). בלי זה מי שהגיע/ה לרגע לחשבון פתוח והפעיל/ה
 --      את המכשיר שלו/ה ממשיך/ה להיכנס גם אחרי שהסיסמה הוחלפה.
---   2. הפעלה במכשיר חדש כותבת התראה passkey_added לסוכן/ת.
+--   2. הפעלה במכשיר חדש כותבת התראה passkey_added לסוכן/ת, שיוצאת בוואטסאפ גם מחוץ לחלונות
+--      הסיכום ומעל התקרה היומית (שעות השקט נשמרות), ושאי אפשר להשתיק.
 --
 -- "יציאה מכל המכשירים" אינה מוחקת מפתחות, בכוונה: ‏signOut() ב-CRM הוא global כברירת
 -- מחדל, ולכן כל יציאה רגילה של מי שמחובר/ת גם בטלפון וגם במחשב הייתה מוחקת אותם.
@@ -14,7 +15,7 @@
 
 select public.notification_types_add(array['passkey_added']);
 
--- מוחרג מהסיכום היומי: התראת אבטחה יוצאת מיד. העתק מדויק של הגוף שבפרודקשן
+-- לא בתפריט הקצב. העתק מדויק של הגוף שבפרודקשן
 -- (md5 5b5e7fe406e0281c9fb6952ebf2f86f5, 20271117150000) בתוספת הסוג.
 create or replace function public.notif_cadence_group(p_type text)
 returns text
@@ -39,6 +40,63 @@ $$;
 
 revoke all on function public.notif_cadence_group(text) from public, anon, authenticated;
 grant execute on function public.notif_cadence_group(text) to service_role;
+
+-- יוצאת גם מחוץ לחלון הסיכום, כמו security_alert. זהה ל-LESS_KEPT_TYPES (notif-digest.ts)
+-- ול-NOTIF_LESS_KEPT (crm-settings.js). הגוף מ-20271029133000 (זהה לפרודקשן) בתוספת הסוג.
+create or replace function public.notification_push_less_kept_types()
+returns text[]
+language sql
+immutable
+set search_path = ''
+as $$
+  select array[
+    'agenda_reminder',
+    'showcase_meeting',
+    'new_lead',
+    'lead_unrouted',
+    'security_alert',
+    'budget_alert',
+    'ops_alert',
+    'passkey_added'
+  ]::text[];
+$$;
+
+-- ומעל התקרה היומית. הגוף מ-20271205140000 (זהה לפרודקשן) בתוספת הסוג.
+create or replace function public.notification_proactive_tier1_types()
+returns text[]
+language sql
+immutable
+set search_path = ''
+as $$
+  select array['new_lead', 'showcase_meeting', 'agenda_reminder', 'ops_alert', 'passkey_added']::text[];
+$$;
+
+revoke all on function public.notification_push_less_kept_types() from public, anon, authenticated;
+revoke all on function public.notification_proactive_tier1_types() from public, anon, authenticated;
+grant execute on function public.notification_push_less_kept_types() to service_role;
+grant execute on function public.notification_proactive_tier1_types() to service_role;
+
+-- הדפדפן כותב ישירות ל-agent_notification_preferences, ולכן הסתרת המתג במסך אינה מספיקה:
+-- מי שפרץ/ה לחשבון היה משתיק את הסוג ואז מפעיל את המכשיר. כאן הוא לא נשמר בשום דרך.
+create or replace function public.notif_prefs_keep_passkey_alert()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.muted_types := array_remove(new.muted_types, 'passkey_added');
+  new.whatsapp_off_types := array_remove(new.whatsapp_off_types, 'passkey_added');
+  return new;
+end;
+$$;
+
+revoke all on function public.notif_prefs_keep_passkey_alert() from public, anon, authenticated;
+
+drop trigger if exists notif_prefs_keep_passkey_alert on public.agent_notification_preferences;
+create trigger notif_prefs_keep_passkey_alert
+  before insert or update on public.agent_notification_preferences
+  for each row
+  execute function public.notif_prefs_keep_passkey_alert();
 
 create or replace function public.passkeys_on_password_change()
 returns trigger

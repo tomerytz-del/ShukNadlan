@@ -28,6 +28,9 @@ create table public.agency_members (id uuid primary key default gen_random_uuid(
 create table public.notifications (id uuid primary key default gen_random_uuid(), agent_id uuid not null,
   type text not null, title text not null, body text, suppress_push boolean not null default false);
 create table public.notif_cadence_group_map (notif_type text primary key, cadence_group text);
+create table public.agent_notification_preferences (agent_id uuid primary key,
+  muted_types text[] not null default '{{}}', whatsapp_off_types text[] not null default '{{}}');
+grant all on public.agent_notification_preferences to authenticated;
 create function public.notification_types_add(text[]) returns void language sql as 'select';
 """
 AUTH = f"""
@@ -105,10 +108,22 @@ def main():
     check("מחיקה שנכשלה אינה עוצרת שינוי סיסמה",
           psql(f"select encrypted_password from auth.users where id = '{B}'"), "z")
 
-    for fn in ("passkeys_on_password_change()", "passkey_added_notify()", "notif_cadence_group(text)"):
+    psql("set role authenticated; insert into agent_notification_preferences values "
+         "(gen_random_uuid(), '{passkey_added,system}', '{passkey_added}')")
+    check("ההשתקה אינה נשמרת, וסוג אחר כן",
+          psql("select muted_types::text || whatsapp_off_types::text from agent_notification_preferences"), "{system}{}")
+    psql("set role authenticated; update agent_notification_preferences set muted_types = '{passkey_added}', "
+         "whatsapp_off_types = '{new_lead,passkey_added}'")
+    check("גם לא בעדכון",
+          psql("select muted_types::text || whatsapp_off_types::text from agent_notification_preferences"), "{}{new_lead}")
+
+    for fn in ("notif_prefs_keep_passkey_alert()", "passkeys_on_password_change()", "passkey_added_notify()", "notif_cadence_group(text)"):
         for role in ("anon", "authenticated"):
             check(f"{fn} סגורה ל-{role}", psql(f"select has_function_privilege('{role}', 'public.{fn}', 'execute')"), "f")
-    check("יוצאת מיד ולא בסיכום היומי", psql("select notif_cadence_group('passkey_added') is null"), "t")
+    check("לא בתפריט הקצב", psql("select notif_cadence_group('passkey_added') is null"), "t")
+    check("מוגנת מהסיכום ומהתקרה היומית", psql(
+        "select 'passkey_added' = any(notification_push_less_kept_types()) "
+        "and 'passkey_added' = any(notification_proactive_tier1_types())"), "t")
     subprocess.run(["dropdb", "--if-exists", DB], check=True)
     print("עבר")
 

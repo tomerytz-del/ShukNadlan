@@ -102,7 +102,7 @@ export const CADENCE_EXCLUDED = new Set([
   "lead_entered",
   // סיכום שיתופים נבנה בעצמו. לא נכנס לסיכום המנטור ולא נמחק מהשליחה.
   "share_digest",
-  // התראת אבטחה: יוצאת מיד ולא בסיכום.
+  // התראת אבטחה: לא נבחר לה קצב.
   "passkey_added",
 ]);
 

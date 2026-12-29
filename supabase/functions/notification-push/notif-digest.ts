@@ -13,7 +13,8 @@ export const LESS_HOLD_DAYS = 30;
  *
  * ליד אמיתי: new_lead ו-lead_unrouted. המשימה "לחזור לליד" היא
  * agenda_reminder (auto_kind lead_followup אינו סוג ב-notifications).
- * סיור: showcase_meeting. וגם security_alert, budget_alert, ops_alert.
+ * סיור: showcase_meeting. וגם security_alert, budget_alert, ops_alert, ו-passkey_added
+ * (מכשיר חדש הופעל לכניסה בטביעת אצבע).
  *
  * לא ברשימה, בכוונה: lead_prefs_default (תזכורת על העדפות), onboarding_lead
  * (דרבון התחלה), open_demand (ביקוש אנונימי לכל הסוכנים בעיר, לא ליד ששובץ).
@@ -26,6 +27,7 @@ export const LESS_KEPT_TYPES = [
   "security_alert",
   "budget_alert",
   "ops_alert",
+  "passkey_added",
 ] as const;
 
 export function isLessKeptType(type: string): boolean {
