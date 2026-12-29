@@ -23,6 +23,7 @@ on:
       - "scripts/ops_probe_codes_test.py"
       - "scripts/ops_rpc_sample_test.py"
       - "scripts/ops_seq_scan_test.py"
+      - "scripts/ops_backup_gate_test.py"
       - "scripts/ops_search_rules_test.py"
       - "scripts/ops_area_names_test.py"
       - "scripts/ops_search_words_test.py"
@@ -52,6 +53,7 @@ on:
       - "scripts/ops_probe_codes_test.py"
       - "scripts/ops_rpc_sample_test.py"
       - "scripts/ops_seq_scan_test.py"
+      - "scripts/ops_backup_gate_test.py"
       - "scripts/ops_search_rules_test.py"
       - "scripts/ops_area_names_test.py"
       - "scripts/ops_search_words_test.py"
@@ -137,6 +139,11 @@ jobs:
       # מזוהה ככזה. על pwa_install_events ו-csm_notify_run ב-6.12.2026.
       - name: ‏seq_scan לפי קצב, ופקודת cron מזוהה
         run: python3 scripts/ops_seq_scan_test.py
+
+      # ‏הגיבוי של GitHub מדלג כשהמחזור כבר נסרק, ורץ כשהוחמץ. על הסריקה
+      # הכפולה של 29.12.2026, שסגרה שני ממצאים שלא תוקנו.
+      - name: ‏סריקת הגיבוי רצה רק כשמחזור הוחמץ
+        run: python3 scripts/ops_backup_gate_test.py
 
       # ‏פונקציות פומביות מוצהרות (PUBLIC_RPC): משתיקות רק קריאה, וכל שם קיים.
       - name: ‏anon_secdef מדווחת בדיוק מתי שצריך
