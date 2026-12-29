@@ -159,8 +159,25 @@ try {
   await page.locator('#swTopCard .sw-cmain').click();
   await page.waitForSelector('#swBanner');
   assert.equal(await page.locator('#leadForm').isHidden(), true, 'הכפתור הזהב פותח פרטים, לא טופס');
-  await page.locator('#swBanner').click();
+  // הקשר תמיד על המסך, לנכס שפתוח, והנכס לפני המפרסם
+  const bar = await page.evaluate(() => {
+    const wa = document.getElementById('swSheetWa'), call = document.getElementById('swSheetCall');
+    const seen = [wa, call, document.getElementById('swCta')].every((el) => {
+      const r = el.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return !!hit && el.contains(hit);
+    });
+    return { seen, wa: wa.href, call: call.href, ids: [wa.dataset.propertyId, call.dataset.propertyId], cta: document.getElementById('swCta').textContent,
+      order: document.querySelector('.sw-dhead').getBoundingClientRect().top < document.getElementById('swBanner').getBoundingClientRect().top };
+  });
+  assert.equal(bar.seen, true, 'וואטסאפ, חיוג והשארת פרטים גלויים בפס');
+  assert.match(bar.wa, /^https:\/\/wa\.me\/972501112233/);
+  assert.equal(bar.call, 'tel:+972501112233');
+  assert.deepEqual(bar.ids, [APT, APT]);
+  assert.equal(bar.cta, 'השארת פרטים');
+  assert.equal(bar.order, true);
+  await page.locator('#swCta').click();
   await page.waitForSelector('#swCtaBar .sw-consent input');
+  assert.equal(await page.locator('#swSheetWa').isVisible(), false, 'בטופס פתוח נשארת רק השליחה');
   await page.locator('#swCtaBar .sw-consent input').check();
   assert.equal(await page.locator('#swLConsent').isChecked(), true);
   await page.locator('#swSheet .sw-x').click();

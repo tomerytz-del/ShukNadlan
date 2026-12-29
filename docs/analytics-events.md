@@ -485,11 +485,11 @@ contact_professional`, ‏`method` דרך `DLV - method` הקיים). **נסגר
 | `site_stats_view` | **v10**: המונים (‏`#dmStats`) נכנסו למסך, פעם אחת בדף | `source`: ‏`cache` \| `client`, `deals_shown`: ‏0 \| 1 |
 | `swipe_start` | **v10, מ-1.11.2026 רק בלחיצה שמובילה להחלקה**: הקישורים בדף הבית, הכפתור של גבריאלה (מחוץ ל-`/swipe`), "המשך גלישה בהחלקה" בחלון המועדפים, ו"להחליק על דירות היריד" בדף היריד. עד 1.11.2026 נשלח גם מ"התחילו להחליק" בסינון שבתוך `/swipe` (‏`via: swipe_filter`), וכניסה מדף הבית שאחריה סינון נספרה פעמיים. כל הכניסות, כולל ישירות ושיתופים: צפיות הדף `/swipe` ב-GA4 | `deal`, `region`, `via`: ‏`hero_link` \| `ai_banner` \| `hero_views` \| `home_invite_card` \| `results_*` \| `gabriela` \| `likes_panel` \| `open_house` (ו-`swipe_filter` בנתונים שלפני 1.11.2026) |
 | `swipe_filter_apply` | **v10, 1.11.2026**: "הצגת N נכסים" בסינון שבתוך `/swipe` - החלת סינון, לא התחלה | `deal`, `region`, `viz`, `fair` |
-| `swipe_tour_skip` | **v10**: דילוג על ההדרכה ב-`/swipe` | `visit`: ‏1 \| 2 |
+| `swipe_tour_skip` | **v10**: סגירת ההדרכה ב-`/swipe` ב-Escape (מ-29.12.2026 היא טיפ אחד, בלי כפתור דילוג) | `visit`: ‏1 |
 | `swipe_like` | **v10**: החלקה ימינה / לב | `slot`, `position` |
 | `swipe_skip` | **v10**: החלקה שמאלה / דילוג | `slot`, `position` |
 | `swipe_up_open` | **v10**: נפתח גיליון הפרטים | `slot`, `position` |
-| `swipe_contact_click` | **Variant C (טלפון)**: וואטסאפ או חיוג בגיליון "איך נוח לכם?" שנפתח מ"ליועץ" במסילה | `via`: ‏`rail`, `method`: ‏`wa` \| `call`, `property_id` |
+| `swipe_contact_click` | **Variant C (טלפון)**: וואטסאפ או חיוג בגיליון "איך נוח לכם?" שנפתח מ"יצירת קשר" במסילה (`rail`), או בפס שבתחתית גיליון הפרטים בכל רוחב (`sheet`, מ-29.12.2026) | `via`: ‏`rail` \| `sheet`, `method`: ‏`wa` \| `call` \| `form`, `property_id` |
 | `property_save_toggle` | דף הנכס (v10): "שמירה" ליד הכותרת או בסרגל התחתון - הוספה ל"המועדפים" או הסרה מהם (‏`sk_swipe_likes`, אותה רשימה כמו בהחלקה) | `property_id`, `saved` (‏true/false) |
 | `exit_guard_view` | דף הבית (v10): "אחורה" שיוצא מהאתר פתח את הגיליון "רגע לפני שיוצאים" (‏`assets/exit-guard.js` + `home.js`, פעם בביקור) | - |
 | `exit_guard_stay` | בגיליון הזה: "להמשיך לגלוש", ‏Escape או הקשה מחוץ לגיליון | - |
@@ -507,24 +507,24 @@ contact_professional`, ‏`method` דרך `DLV - method` הקיים). **נסגר
 | `swipe_share` | **v10**: שיתוף רשימת "אהבתי" | `method`: ‏`native` \| `whatsapp`, `count` |
 | `ai_hero_chip_click` | **v10**: השבב "✨ N נכסים עם הדמיית AI" ב-hero | - |
 | `swipe_card_view` | **v10**: כרטיס נעשה פעיל ב-`/swipe` | `slot`: ‏`property` \| `spon_agency` \| `spon_pro` \| `article` \| `end`, `position` |
-| `swipe_nudge_view` | **v10**: עלה הגיליון התחתון של ההכוונה ב-`/swipe` | `kind`: ‏`like1` \| `like3` \| `like6` \| `alert` \| `tour_end` \| `help` \| `viz` |
+| `swipe_nudge_view` | **v10**: עלה הגיליון התחתון של ההכוונה ב-`/swipe` | `kind`: ‏`like3` \| `like6` \| `alert` \| `alert3` \| `help` (`like1`, ‏`tour_end` ו-`viz` הוסרו ב-29.12.2026) |
 | `swipe_nudge_click` | **v10**: כפתור בגיליון | `kind`, `cta`: ‏`list` \| `share` \| `visit` \| `gab_list` \| `later` \| `start` \| `tour` \| `gabriela` \| `viz_ok` \| `studio` |
 | `swipe_nudge_dismiss` | **v10**: הגיליון נסגר בלי כפתור | `kind`, `how`: ‏`x` \| `backdrop` \| `swipe` \| `esc` |
 | `swipe_help_open` | **v10**: כפתור "?" ב-`/swipe` פתח את "איך מחליקים" | - |
 | `swipe_help_click` | **v10**: כפתור בגיליון העזרה | `cta`: ‏`tour` \| `gabriela` |
 | `contact_bot` (‏`entry`) | **ערך חדש, רק עם דגל v10**: "שליחת הרשימה לגבריאלה" ב-"אהבתי (N)" ובגיליון של הלייק השישי | `entry`: ‏`swipe_likes` |
 | `viz_pill_click` | **v10**: "✨ איך זה יכול להיראות?" על כרטיס ב-`/swipe` - קפיצה לשקופית לפני/אחרי | `property_id` |
-| `viz_slide_view` | **v10**: שקופית ההדמיה של כרטיס הוצגה, פעם אחת לכרטיס | `property_id`, `kind`: ‏`ba` (לפני/אחרי) \| `invite` (הזמנה ליצור) |
-| `viz_studio_open` | **v10**: נפתחה לשונית "✨ הדמיה" בגיליון | `property_id`, `from`: ‏`pill` \| `slide_cta` \| `invite` \| `nudge` \| `tab` |
+| `viz_slide_view` | **v10**: שקופית ההדמיה של כרטיס הוצגה, פעם אחת לכרטיס | `property_id`, `kind`: ‏`ba` (לפני/אחרי; `invite` הוסר ב-29.12.2026) |
+| `viz_studio_open` | **v10**: נפתחה לשונית "✨ הדמיה" בגיליון | `property_id`, `from`: ‏`slide_cta` \| `tab` |
 | `viz_save` | **v10**: "♡ שמירה לרשימה שלי" בסטודיו | `property_id`, `style` (מפתח סגנון, או `biz:<עסק>` עד 40 תווים) |
 | `viz_generate` | **v10, כבוי עד `VIZ_SWIPE_GENERATE`**: סוף בקשת הדמיה מהסטודיו, פעם אחת לבקשה. בלי שם ובלי טלפון | `property_id`, `space` (המטרה), `style`, `result`: ‏`done` \| `cached` \| `error` \| `timeout` \| `rate_limited` \| `visitor_rate_limited` \| `busy` \| `not_available` \| `land`, `source`: ‏`swipe` |
-| `viz_ba_fallback` | **v10**: אף זוג לפני/אחרי של הנכס לא נטען, ובמקומו שקופית הזמנה | `property_id`, `reason`: ‏`load_error` \| `timeout` \| `no_pair` |
+| `viz_ba_fallback` | **v10**: אף זוג לפני/אחרי של הנכס לא נטען, והנכס נשאר עם התמונות שלו | `property_id`, `reason`: ‏`load_error` \| `timeout` \| `no_pair` |
 | `photo_request` | **v10**: "בקשו תמונות מהמפרסם" בנכס בלי תמונות - פותח את טופס הפנייה עם ההודעה מוכנה, **לא שולח** (‏`assets/no-photo.js`, ‏`docs/no-photo.md`) | `property_id`, `level`: ‏`a` \| `b` \| `c`, `surface`: ‏`swipe` \| `card` \| `row` \| `hero` |
 | `generate_lead` (‏`form_id`) | **ערך חדש, רק עם דגל v10**: פנייה שנשלחה מבקשת תמונות (מקור הליד `photo_request`) | `form_id`: ‏`photo_request` |
 | `swipe_nophoto_bridge` | **v10**: הוחלק כרטיס הגשר "המשיכו לראות נכסים מתאימים בלי תמונות" ב-`/swipe` (לא אהבתי ולא דילוג) | `count` (כמה נכסים בלי תמונות אחריו) |
 | `swipe_nophoto_list` | **v10**: "הצגה ברשימה" בכרטיס הגשר - הרשימה רק עם הנכסים בלי תמונות | `count` |
 | `swipe_card_view` (‏`slot`) | **ערך חדש, רק עם דגל v10**: כרטיס הגשר | `slot`: ‏`np_bridge` |
-| `swipe_open_property` | **v10**: "לפרטי הנכס ←" בכרטיס ב-`/swipe` (קישור לדף הנכס, לא נבלע בגרירה) | `property_id`, `slide`: ‏`photo` \| `ba` \| `invite` \| `no_photo` |
+| `swipe_open_property` | **v10**: "לפרטי הנכס ←" בכרטיס ב-`/swipe` (קישור לדף הנכס, לא נבלע בגרירה) | `property_id`, `slide`: ‏`photo` \| `ba` \| `no_photo` |
 | `swipe_sort` | **v10**: נבחר מיון ב-`/swipe` (משותף להחלקה, לרשימה ולמפה) | `sort`: ‏`rec` \| `new` \| `price_asc` \| `price_desc` \| `ppsqm` \| `size`, `view`: ‏`deck` \| `list` \| `map` |
 | `swipe_filter_clear` | **v10**: "ניקוי הכול" בסינון של `/swipe` | `view` |
 | `swipe_nudge_view` (‏`kind`) | **ערכים חדשים, רק עם דגל v10**: גיליון המיון וגיליון האישור להסרה מהרשימה | `kind`: ‏`sort` \| `unlike` |
