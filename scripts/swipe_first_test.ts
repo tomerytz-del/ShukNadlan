@@ -1,10 +1,9 @@
 /* ‏/swipe: מועמדים לכרטיס הראשון ב-HTML. מילוי ומטמון, no-store בכל יציאה בלי
-   מילוי, והטקסט זהה למה ש-assets/swipe.js יצייר אחריו. */
+   מילוי, והטקסט מ-assets/swipe-card.js. */
 import { readFileSync } from "node:fs";
-import handler, { area, config, FILTER_PARAMS, fmtPrice, title, toCard, where, type Row } from "../netlify/edge-functions/swipe-first.ts";
+import handler, { config, FILTER_PARAMS, toCard, type Row } from "../netlify/edge-functions/swipe-first.ts";
 
 const PAGE = readFileSync(new URL("../swipe.html", import.meta.url), "utf8");
-const SWIPE = readFileSync(new URL("../assets/swipe.js", import.meta.url), "utf8");
 const IMG = "https://obookujgolazrwycsiyn.supabase.co/storage/v1/object/public/property-images/";
 
 let failed = 0;
@@ -71,29 +70,18 @@ for (const [name, path, answer, status, method, next] of [
 }
 check("תמונה שאינה מהאחסון שלנו אינה מועמדת", toCard(row("a", { images: ["https://x.example/a.jpg"] }), false) === null);
 
-/* הפרמטרים ש-swipe.js קורא מהכתובת כסינון (‏writeUrl) - כולם יוצאים בלי מועמדים */
-const keys = [...(SWIPE.match(/\[('deal', 'cdeal'[^\]]*)\]\.forEach/) || ["", ""])[1].matchAll(/'(\w+)'/g)].map((m) => m[1]);
-check("כל פרמטרי הסינון של swipe.js", keys.length > 10 && keys.filter((k) => k !== "layout").every((k) => FILTER_PARAMS.includes(k)), keys.join());
-
-/* אותן נוסחאות כמו בדפדפן */
 {
-  const src = ["isComm", "fmtPrice", "maskHouse", "street", "hood", "where", "area", "title"].map((n) => {
-    const m = SWIPE.match(new RegExp(`\\n  function ${n}\\([^\\n]*(?:\\}\\n|\\n[\\s\\S]*?\\n  \\}\\n)`));
-    if (!m) throw new Error("לא נמצאה הפונקציה " + n + " ב-swipe.js");
-    return m[0];
-  }).join("");
-  const js = new Function(src + "return { fmtPrice, where, area, title };")();
-  const rows = [
-    row("1"), row("2", { deal_type: "rent", price: 4200 }), row("3", { price: null }),
-    row("4", { category: "commercial", price: 90, price_unit: "sqm", deal_type: "rent" }),
-    row("5", { category: "commercial", price_includes_vat: true }), row("6", { title: "", street: null, address: "העצמאות 12, עפולה" }),
-    row("7", { neighborhoods: { name: "גבעת המורה", is_planned: false } }), row("8", { neighborhoods: { name: "x", is_planned: true }, sales_area: "רובע יזרעאל" }),
-  ];
-  const mine = { fmtPrice, where, area, title } as Record<string, (p: Row) => string>;
-  for (const name of Object.keys(mine)) {
-    const bad = rows.filter((r) => mine[name](r) !== js[name](r));
-    check(`${name} זהה ל-swipe.js`, !bad.length, bad.map((r) => `${r.id}: ${mine[name](r)} / ${js[name](r)}`).join(" | "));
-  }
+  const c = toCard(row("a", { images: [IMG + "1.jpg", "https://x.example/2.jpg", IMG + "3.jpg"], neighborhoods: { name: "גבעת המורה" } }), false)!;
+  check("רק התמונות הרצופות שלנו, והמונה של כולן", c.ph.length === 1 && c.n === 3);
+  check("הטקסט", c.price === "₪1,590,000" && c.title === "דירה ברחוב הרצל" && c.where === "הרצל, גבעת המורה, עפולה" && c.area === "גבעת המורה, עפולה"
+    && c.facts === "4 חד׳ · 100 מ״ר · קומה 2" && c.tag === "למכירה", JSON.stringify(c));
+  check("מגורים", c.res && !toCard(row("b", { property_type: "מחסנים" }), false)!.res && !toCard(row("c", { category: "commercial" }), false)!.res);
+}
+/* פרמטר סינון ש-swipe.js קורא מהכתובת ואינו ב-PARAMS היה מקבל כרטיס שלא לפי הסינון */
+{
+  const read = [...readFileSync(new URL("../assets/swipe.js", import.meta.url), "utf8").matchAll(/params\.(?:get|has)\('(\w+)'\)/g)].map((m) => m[1]);
+  const missing = [...new Set(read)].filter((k) => !FILTER_PARAMS.includes(k));
+  check("כל פרמטר ש-swipe.js קורא", read.length > 10 && !missing.length, missing.join());
 }
 if (failed) { console.log(`\n✗ ${failed} נכשלו`); process.exit(1); }
 console.log("\n✓ swipe-first");

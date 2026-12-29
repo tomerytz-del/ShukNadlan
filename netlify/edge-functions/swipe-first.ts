@@ -16,18 +16,23 @@
 
 import type { Config, Context } from "https://edge.netlify.com/v1/index.ts";
 import { cityFilter } from "./lib/default-cities.ts";
+import "../../assets/swipe-card.js";
 
 const SUPABASE_URL = "https://obookujgolazrwycsiyn.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_oq0dgmwKy83K7sDO3hoDMA_VpSnR5Fx";
 const FETCH_TIMEOUT_MS = 900;
 const OWN_IMAGES = SUPABASE_URL + "/storage/v1/object/public/";
 
-/* כל פרמטר שמשנה איזה כרטיס ראשון (‏readUrl ב-assets/swipe.js). utm ו-fbclid
-   לא כאן: הם לא משנים את ה-HTML, ולכן גם לא פותחים עותק נפרד במטמון. */
-export const FILTER_PARAMS = [
-  "deal", "cdeal", "area", "rooms", "budget", "pmin", "pmax", "type", "photos",
-  "fair", "sort", "view", "hf", "pid", "region", "beta", "debug",
-];
+/* הטקסט של הכרטיס ופרמטרי הסינון: אותו קובץ שהדפדפן מריץ */
+type Shared = {
+  PARAMS: string[];
+  residential: (p: Row) => boolean;
+} & Record<"fmtPrice" | "area" | "facts" | "title" | "where" | "tag", (p: Row) => string>;
+const shared = (globalThis as unknown as { SwipeCard: Shared }).SwipeCard;
+
+/* כל פרמטר שמשנה איזה כרטיס ראשון. utm ו-fbclid לא כאן: הם לא משנים את
+   ה-HTML, ולכן גם לא פותחים עותק נפרד במטמון. */
+export const FILTER_PARAMS = [...shared.PARAMS, "region", "beta", "debug", "seqdebug", "advice"];
 const VARY = "query=" + FILTER_PARAMS.join("|");
 
 const COLS = "id,price,price_unit,title,rooms,size_sqm,floor,city,street,address,house_number,property_type," +
@@ -55,69 +60,22 @@ export type Row = {
   neighborhoods?: { name?: string | null; is_planned?: boolean | null } | null;
 };
 
-/* ---------- הטקסט של הכרטיס ----------
-   אותן נוסחאות כמו ב-assets/swipe.js (אותם שמות), אחרת הטקסט מתחלף מול העיניים
-   כשהכרטיס המלא מגיע. ‏scripts/swipe_first_test.ts מריץ את שתיהן על אותן שורות. */
-function isComm(p: Row): boolean { return p.category === "commercial"; }
-export function fmtPrice(p: Row): string {
-  const n = Number(p.price);
-  if (!isFinite(n) || n <= 0) return "לפי בקשה";
-  const unit = p.price_unit || (p.deal_type === "rent" ? "month" : "total");
-  let s = "₪" + n.toLocaleString("he-IL");
-  if (unit === "sqm") s += p.deal_type === "rent" ? " למ״ר לחודש" : " למ״ר";
-  else if (unit === "month") s += " לחודש";
-  if (isComm(p) && p.price_includes_vat !== true) s += " + מע״מ";
-  return s;
-}
-function maskHouse(text: unknown, house: unknown): string {
-  const t = String(text || "");
-  const hn = String(house == null ? "" : house).trim();
-  if (!t || !hn) return t;
-  const re = new RegExp("(^|[^\\d])" + hn.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?!\\d)", "g");
-  return t.replace(re, "$1").replace(/\s+/g, " ").replace(/\s+,/g, ",").replace(/^[\s,·-]+|[\s,·-]+$/g, "").trim();
-}
-function street(p: Row): string { return maskHouse(p.street || p.address || "", p.house_number).replace(/^רחוב\s+/, ""); }
-function hood(p: Row): string {
-  const n = p.neighborhoods;
-  if (n && n.is_planned) return p.sales_area || "";
-  return (n && n.name) || p.sales_area || "";
-}
-export function where(p: Row): string {
-  const h = hood(p);
-  return [street(p), h && h !== p.city ? h : "", p.city].filter(Boolean).join(", ");
-}
-export function area(p: Row): string {
-  const h = hood(p);
-  return [h && h !== p.city ? h : "", p.city].filter(Boolean).join(", ");
-}
-export function title(p: Row): string { return maskHouse(p.title || "", p.house_number) || p.property_type || "נכס"; }
-function rooms(p: Row): string {
-  const r = Number(p.rooms);
-  return isFinite(r) && r > 0 ? String(Number(r.toFixed(1))) : "";
-}
-function facts(p: Row): string {
-  return [
-    rooms(p) ? rooms(p) + " חד׳" : "",
-    p.size_sqm ? p.size_sqm + " מ״ר" : "",
-    p.floor != null && p.floor !== "" ? "קומה " + p.floor : "",
-  ].filter(Boolean).join(" · ");
-}
-
 /* מה שהדפדפן מקבל. ‏fresh: מהנכסים האחרונים שעלו - נבחר רק למי שחוזר/ת ולא
    ראה/תה אותו (‏R8: קודם חדשים). בלי מספר בית: הוא מוסתר גם בכרטיס. */
 export type Card = {
   id: string; ph: string[]; n: number; price: string; area: string; facts: string; title: string;
-  where: string; type: string; deal: string; tag: string; at: number; fresh: boolean;
+  where: string; type: string; deal: string; res: boolean; tag: string; at: number; fresh: boolean;
 };
 export function toCard(p: Row, fresh: boolean): Card | null {
   const images = Array.isArray(p.images) ? p.images.filter((u) => typeof u === "string" && /^https?:\/\//i.test(u.trim())) as string[] : [];
-  if (!p.id || !images.length || !images[0].startsWith(OWN_IMAGES)) return null;
-  const comm = isComm(p);
+  /* שלוש תמונות להקשות שלפני swipe.js, ורק הרצופות מהאחסון שלנו: הסדר זהה לזה שבכרטיס המלא */
+  const foreign = images.findIndex((u) => !u.startsWith(OWN_IMAGES));
+  const ph = images.slice(0, foreign < 0 ? 3 : Math.min(foreign, 3));
+  if (!p.id || !ph.length) return null;
   return {
-    id: String(p.id), ph: images.slice(0, 4), n: images.length,
-    price: fmtPrice(p), area: area(p), facts: facts(p), title: title(p), where: where(p),
-    type: p.property_type || "", deal: comm ? "commercial" : p.deal_type || "",
-    tag: comm ? "מסחרי" : p.deal_type === "rent" ? "להשכרה" : "למכירה",
+    id: String(p.id), ph, n: images.length,
+    price: shared.fmtPrice(p), area: shared.area(p), facts: shared.facts(p), title: shared.title(p), where: shared.where(p),
+    type: p.property_type || "", deal: p.deal_type || "", res: shared.residential(p), tag: shared.tag(p),
     at: Date.parse(p.created_at || "") || 0, fresh,
   };
 }
@@ -177,6 +135,7 @@ function noStore(res: Response): Response {
   const headers = new Headers(res.headers);
   headers.set("Netlify-Vary", VARY);
   headers.set("Netlify-CDN-Cache-Control", "no-store");
+  headers.delete("content-length");
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
 
@@ -194,13 +153,10 @@ export default async function handler(request: Request, context: Context) {
     if (!cards || !cards.length) return noStore(res);
     const html = await res.text();
     const out = inject(html, cards);
+    if (!out) return noStore(new Response(html, res));
     const headers = new Headers(res.headers);
     headers.delete("content-length");
     headers.set("Netlify-Vary", VARY);
-    if (!out) {
-      headers.set("Netlify-CDN-Cache-Control", "no-store");
-      return new Response(html, { status: 200, headers });
-    }
     /* ה-ETag הוא של הקובץ הסטטי: אימות מולו היה מחזיר 304, והדפדפן היה נשאר עם
        אותם מועמדים ישנים עד הדיפלוי הבא */
     headers.delete("etag");

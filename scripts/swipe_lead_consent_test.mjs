@@ -68,7 +68,7 @@ const AGENTS = [{ id: 'agent-1', display_name: 'דנה כהן', slug: 'dana', ph
 
 /* מה ש-swipe-first.ts שם בדף: מועמד אחד לכרטיס הראשון */
 const FIRST = [{ id: APT, ph: PROPS[0].images, n: 3, price: '₪1,590,000', area: 'מרכז, עפולה', facts: '4 חד׳', title: 'דירת 4 חדרים',
-  where: 'הנשיא, עפולה', type: 'דירה', deal: 'sale', tag: 'למכירה', at: 0, fresh: false }];
+  where: 'הנשיא, עפולה', type: 'דירה', deal: 'sale', res: true, tag: 'למכירה', at: 0, fresh: false }];
 let first = null;
 
 function serve() {

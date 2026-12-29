@@ -18,6 +18,11 @@
   var INQUIRY_URL = SUPABASE_URL + '/functions/v1/property-inquiry-intake';
   var SAVED_SEARCH_URL = SUPABASE_URL + '/functions/v1/saved-search-intake';
   /* ‏בלי description ו-marketing_description: שליש ממשקל הרשימה, ומוצגים רק בגיליון (‏loadDesc) */
+  // הטקסט, ההתאמה וכתובות התמונה של הכרטיס: מקור אחד עם השרת ועם הכרטיס הראשון (‏assets/swipe-card.js)
+  var isComm = SwipeCard.isComm, fmtPrice = SwipeCard.fmtPrice, maskHouse = SwipeCard.maskHouse, street = SwipeCard.street, hood = SwipeCard.hood,
+    where = SwipeCard.where, area = SwipeCard.area, title = SwipeCard.title, rooms = SwipeCard.rooms, COMM_RE = SwipeCard.COMM_RE, residentialOk = SwipeCard.residential,
+    sized = SwipeCard.sized, lean = SwipeCard.lean, mobileCover = SwipeCard.mobileCover, fitMode = SwipeCard.fitMode, windowH = SwipeCard.windowH,
+    setFit = SwipeCard.setFit, fitImg = SwipeCard.fitImg;
   var COLS = 'id, price, price_unit, title, rooms, size_sqm, floor, city, city_id, street, address, house_number, ' +
     'property_type, deal_type, category, price_includes_vat, created_at, listed_at, lat, lng, is_promoted, images, features, agent_id, agency_id, listing_number, ' +
     'neighborhood_id, sales_area, open_house, open_house_start, open_house_end, video_url, video_poster_url, agencies!properties_agency_id_fkey(name, slug, logo_url, cover_url), neighborhoods(name,is_planned), ' +
@@ -162,19 +167,6 @@
       return (!!b.is_promoted - !!a.is_promoted) || ((Date.parse(b.listed_at || b.created_at || '') || 0) - (Date.parse(a.listed_at || a.created_at || '') || 0));
     });
   }
-  /* תמונה מוקטנת מהאחסון (‏render/image). כתובת שאינה מהאחסון שלנו - כמו שהיא.
-     ‏data-orig מאפשר חזרה למקור אם ההקטנה נכשלה.
-     **תמיד resize=contain** (חלק 6 §0, §4): ‏width לבדו אינו מקטין אלא חותך רצועה
-     מהמרכז (ברירת המחדל של Supabase היא cover), ולכן תמונה של 1600×1200 חזרה
-     כ-800×1200 - חצי מהתמונה - ולפני ואחרי של אותו זוג נחתכו כל אחד אחרת.
-     רוחב של כרטיס מעוגל ל-200 (מטמון), ולא מעל 1600. */
-  function sized(u, w) {
-    var s = String(u || ''), marker = '/storage/v1/object/public/', at = s.indexOf(marker);
-    if (at < 0) return s;
-    var path = s.slice(at + marker.length).split(/[?#]/)[0];
-    if (w >= 400) w = Math.min(1600, Math.ceil(w / 200) * 200);
-    return path ? s.slice(0, at) + '/storage/v1/render/image/public/' + path + '?width=' + w + '&resize=contain&quality=70' : s;
-  }
   /* הרוחב שכרטיס צריך: cover לתמונה לאורך (גובה × 0.75) או frame לרוחב (רוחב × 1.22), לפי DPR עד 2 */
   function cardW() {
     var d = $('swDeck'), r = d ? d.getBoundingClientRect() : null, dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -183,28 +175,6 @@
     if (mobileCover(r.width, r.height)) return Math.max(r.height * dpr * 1.6, r.width * dpr);
     return Math.max(r.height * dpr * 0.75, r.width * dpr * 1.22);
   }
-  /* ‏R8 (P0, תומר 28.10): בטלפון הכרטיס לאורך, ותמונה לרוחב שהוצגה כרצועה (frame) באמצע
-     כרטיס כחול הפכה את "חלון התמונה" לקטן. בטלפון - cover תמיד; במחשב כמו קודם */
-  function mobileCover(cw, ch) { return window.innerWidth < 760 && cw && ch && cw / ch < 1; }
-  /* התאמה לכל תמונה (חלק 6 §3): לאורך - cover עם 50% 42%; לרוחב או ריבוע - frame (ברוחב
-     הכרטיס, ממורכזת לגובה, מעל העתק מטושטש); רזולוציה נמוכה - בלי הגדלה מעבר ל-1.5× */
-  function fitMode(nw, nh, cw, ch) {
-    if (!nw || !nh || !cw || !ch) return 'cover';
-    var r = nw / nh, c = cw / ch, v = Math.min(r, c) / Math.max(r, c);
-    if (v >= 0.72) return 'cover';
-    var dpr = Math.min(window.devicePixelRatio || 1, 2);
-    /* בכרטיס לאורך רזולוציה נמוכה נמדדת בגובה (שם התמונה נמתחת), בפיקסלים של CSS: תמונה רגילה
-       של 1280×720 נמתחת ל-737 בטלפון גבוה - רכה מעט, אבל לא שוב "חלון קטן". ‏low רק מתחת ל-1.5× */
-    /* ‏אפשרות E (תומר 30.10): בטלפון תמונה לרוחב מוצגת במלואה כ"חלון" ברוחב מלא בראש
-       הכרטיס, מעל העתק מטושטש שלה (‏--win-h ב-fitCard). לאורך - cover כמו קודם. ‏low קודם */
-    if (mobileCover(cw, ch)) {
-      if (nh * 1.5 < ch) return 'low';
-      return r < 0.9 ? 'cover' : 'window';
-    }
-    return nw * 1.5 / dpr < cw ? 'low' : 'frame';
-  }
-  /* גובה החלון: הקטן מבין 62% מגובה הכרטיס, והגובה שבו נראים לפחות 60% מרוחב התמונה */
-  function windowH(nw, nh, cw, ch) { return Math.round(Math.min(ch * 0.62, cw / ((nw / nh) * 0.6))); }
   /* ‏swipe-smooth P0-1 (31.10): ההתאמה נקבעת **לפני הציור**, ולא באירוע load. ‏WebP מצויר בהדרגה,
      ותמונה שהתאמתה נקבעה רק ב-load הופיעה קודם בחיתוך cover ואז קפצה לחלון.
      ‏RATIO: כתובת המקור → רוחב/גובה. מגיע מהטשטוש (‏sized(u, 40), ‏resize=contain - אותו יחס בכ-1KB),
@@ -229,18 +199,13 @@
     SRCW.set(u, w);
     return w;
   }
-  function reqW(src) { var m = /[?&]width=(\d+)/.exec(src || ''); return m ? Number(m[1]) : 0; }
-  function setFit(card, mode, nw, nh, cw, ch) {
-    card.setAttribute('data-fit', mode);
-    if (mode === 'window') card.style.setProperty('--win-h', windowH(nw, nh, cw, ch) + 'px');
-    else card.style.removeProperty('--win-h');
-  }
   /* היחס בלבד, לפני שהתמונה עצמה הגיעה. ‏low נקבע רק מהתמונה (‏fitCard) */
   function fitByRatio(card, r) {
     var w = card.offsetWidth, h = card.offsetHeight;
     if (!w || !h || !r || card.classList.contains('is-ba') || card.hasAttribute('data-vlock')) return;
     setFit(card, fitMode(r * 4000, 4000, w, h), r * 4000, 4000, w, h);
   }
+  /* היחס המדויק מהתמונה שהגיעה, וההתאמה לפי הרזולוציה האמיתית שלה (‏SwipeCard.fitImg) */
   function fitCard(img) {
     var card = img && img.closest('.sw-card');
     if (!card || card.classList.contains('is-ba') || !img.naturalWidth) return;
@@ -248,14 +213,7 @@
     if (card.hasAttribute('data-vlock')) { reveal(img); return; }   // כרטיס תחתון של רילס - בפריסה של הסרטון
     // גודל הפריסה ולא getBoundingClientRect: הכרטיס עשוי להיות מוטה או מוגדל (גרירה, נענוע)
     var r = { width: card.offsetWidth, height: card.offsetHeight };
-    /* תמונה שהגיעה ברוחב שביקשנו הוקטנה - המקור גדול ממנה, ו"רזולוציה נמוכה" אינה חלה עליה.
-       רק תמונה צרה מהבקשה (או המקור עצמו) היא הרזולוציה האמיתית */
-    var nw = img.naturalWidth, nh = img.naturalHeight, req = reqW(img.getAttribute('src'));
-    var big = req && nw >= req - 2;
-    var mode = fitMode(big ? nw * 4 : nw, big ? nh * 4 : nh, r.width, r.height);
-    setFit(card, mode, nw, nh, r.width, r.height);
-    // רזולוציה נמוכה: הרוחב המוצג לא יותר מפי 1.5 מהמקור (חלק 6 §3)
-    img.style.width = mode === 'low' ? Math.round(Math.min(r.width * 0.92, img.naturalWidth * 1.5 / Math.min(window.devicePixelRatio || 1, 2))) + 'px' : '';
+    fitImg(card, img, img.naturalWidth, img.naturalHeight, r.width, r.height);
   }
   /* תמונה שמוסתרת עד שהיא מסווגת: מופיעה רק אחרי decode, ב-fade של 120ms (‏swipe.css) */
   function reveal(img) {
@@ -413,36 +371,14 @@
   /* כרטיס ראשון: תמונה חדה מיד ב-400/800, בלי לחכות לטשטוש של 40px.
      ‏SRCW ננעל לאותו רוחב כדי ש-warm לא יבקש כתובת שנייה. הטשטוש נשאר רק כרקע.
      שאר הכרטיסים ממשיכים ב-warm (הסקיל swipe-photos). */
-  function heroW() { return lean() ? 400 : 800; }
   function heroAttr(u) {
-    var w = heroW();
-    SRCW.set(u, w);
-    var src = sized(u, w), set = sized(u, 400) + ' 400w, ' + sized(u, 800) + ' 800w';
-    if (lean()) set = sized(u, 400) + ' 400w';
-    return 'src="' + esc(src) + '" srcset="' + esc(set) + '" sizes="100vw"' + (src !== u ? ' data-orig="' + esc(u) + '"' : '');
+    var h = SwipeCard.hero(u);
+    SRCW.set(u, h.w);
+    return 'src="' + esc(h.src) + '" srcset="' + esc(h.srcset) + '" sizes="100vw"' + (h.src !== u ? ' data-orig="' + esc(u) + '"' : '');
   }
   /* כל החלפת תמונה על תג קיים עוברת כאן: ‏srcset (רק לתמונה הראשונה, heroAttr) גובר על src, ובלי להסיר
      אותו המונה מתקדם והתמונה נשארת קפואה (תומר 29.12.2026) */
   function setSrc(img, url) { img.removeAttribute('srcset'); img.removeAttribute('sizes'); img.src = url; }
-  function preloadHero(u) {
-    if (!u) return;
-    var w = heroW(), href = sized(u, w);
-    var link = $('swHeroPre');
-    if (!link) {
-      link = document.createElement('link');
-      link.id = 'swHeroPre';
-      link.rel = 'preload';
-      link.as = 'image';
-      document.head.appendChild(link);
-    }
-    if (link.getAttribute('href') === href) return;
-    link.href = href;
-    link.setAttribute('imagesrcset', lean() ? (sized(u, 400) + ' 400w') : (sized(u, 400) + ' 400w, ' + sized(u, 800) + ' 800w'));
-    link.setAttribute('imagesizes', '100vw');
-    link.setAttribute('fetchpriority', 'high');
-    try { link.fetchPriority = 'high'; } catch (e) { /* דפדפן בלי המאפיין */ }
-  }
-  function isComm(p) { return p.category === 'commercial'; }
   /* ---------- הדמיות AI בהחלקה (סבב 4, חלק 2) ----------
      ‏property_visualizations_recent ולא ‎_public‎: השני הוא סט הבסיס בלבד, ו-recent
      כולל גם הדמיות לפי דרישה - מה שדף הנכס מציג. נטען אחרי הנכסים ובלי לעכב את
@@ -564,33 +500,6 @@
       })(deck[i]);
     }
   }
-  function fmtPrice(p) {
-    var n = Number(p.price);
-    if (!isFinite(n) || n <= 0) return 'לפי בקשה';
-    var unit = p.price_unit || (p.deal_type === 'rent' ? 'month' : 'total');
-    var s = '₪' + n.toLocaleString('he-IL');
-    if (unit === 'sqm') s += p.deal_type === 'rent' ? ' למ״ר לחודש' : ' למ״ר';
-    else if (unit === 'month') s += ' לחודש';
-    if (isComm(p) && p.price_includes_vat !== true) s += ' + מע״מ';
-    return s;
-  }
-  function maskHouse(t, hn) {
-    t = String(t || ''); hn = String(hn == null ? '' : hn).trim();
-    if (!t || !hn) return t;
-    var re = new RegExp('(^|[^\\d])' + hn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?!\\d)', 'g');
-    // "עלייה 5, עפולה" בלי המספר הוא "עלייה, עפולה" ולא "עלייה , עפולה"
-    return t.replace(re, '$1').replace(/\s+/g, ' ').replace(/\s+,/g, ',').replace(/^[\s,·-]+|[\s,·-]+$/g, '').trim();
-  }
-  function street(p) { return maskHouse(p.street || p.address || '', p.house_number).replace(/^רחוב\s+/, ''); }
-  function hood(p) {
-    var n = p && p.neighborhoods;
-    if (n && n.is_planned) return p.sales_area || '';
-    return (n && n.name) || p.sales_area || '';
-  }
-  function where(p) { var h = hood(p); return [street(p), h && h !== p.city ? h : '', p.city].filter(Boolean).join(', '); }
-  // ‏Variant C: שכונה ועיר על הכרטיס בטלפון, בלי רחוב ומספר בית (הגיליון נשאר עם where)
-  function area(p) { var h = hood(p); return [h && h !== p.city ? h : '', p.city].filter(Boolean).join(', '); }
-  function title(p) { return maskHouse(p.title || '', p.house_number) || p.property_type || 'נכס'; }
   /* הקישור בהודעות וואטסאפ: הקצר (‏/p/{מספר מודעה}, ‏short-link.ts), ובלי מספר מודעה - דף הנכס */
   function shortUrl(p) {
     return 'https://shuknadlan.co.il/' + (p.listing_number ? 'p/' + p.listing_number : 'property?id=' + encodeURIComponent(p.id));
@@ -603,7 +512,6 @@
       (p.listing_number ? ' (מודעה #' + p.listing_number + ')' : '') + '. אשמח לפרטים.\n' + shortUrl(p);
     return 'https://wa.me/' + phone + '?text=' + encodeURIComponent(text);
   }
-  function rooms(p) { var r = Number(p.rooms); return isFinite(r) && r > 0 ? String(Number(r.toFixed(1))) : ''; }
   function initials(name) {
     var w = String(name || '').replace(/["״׳']/g, '').trim().split(/\s+/).filter(Boolean);
     return (w[0] ? w[0][0] : '') + (w[1] ? w[1][0] : '');
@@ -731,10 +639,10 @@
   var TYPES = [['flats', fcl('flats', 'דירות'), /^(דירה|דופלקס|טריפלקס|סטודיו|יחידת דיור|מרתף)|דירת גן|גג|פנטהאוז/], ['house', fcl('house', 'בתים'), /בית פרטי|קוטג|דו משפחתי|וילה/],
     ['farm', fcl('farm', 'משקים ונחלות'), /^(משק חקלאי\/נחלה|משק עזר)$/], ['land', fcl('land', 'מגרשים'), /מגרש|קרקע/], ['comm', 'מסחרי', null],
     /* ‏P1-N1: תת-סוגים מסחריים - מוצגים רק כשהעסקה "מסחרי" */
-    ['office', fcl('office', 'משרדים'), /משרד/, 1], ['shop', fcl('shop', 'חנויות'), /חנו|שטח מסחרי|קליניק/, 1], ['industry', fcl('industry', 'מבני תעשייה'), /תעשי/, 1],
+    ['office', fcl('office', 'משרדים'), COMM_RE.office, 1], ['shop', fcl('shop', 'חנויות'), COMM_RE.shop, 1], ['industry', fcl('industry', 'מבני תעשייה'), COMM_RE.industry, 1],
     /* מרלו״ג (6.11.2026) - אותן קבוצות של הליבה (‏PROPERTY_TYPES ב-search-core.js, שאינו נטען כאן):
        "מחסנים" כולל מרלו״ג, ו"מרלו״ג" כולל גם מחסנים ומבני תעשייה - המלאי שפורסם לפני שהסוג נולד */
-    ['warehouse', fcl('warehouse', 'מחסנים'), /מחס[ןנ]|לוגיסט/, 1], ['logistics', fcl('logistics', 'מרלו״ג'), /לוגיסט|מרלו|מחס[ןנ]|תעשי/, 1],
+    ['warehouse', fcl('warehouse', 'מחסנים'), COMM_RE.warehouse, 1], ['logistics', fcl('logistics', 'מרלו״ג'), COMM_RE.logistics, 1],
     ['comm_land', fcl('comm_land', 'מגרשים מסחריים'), /מגרש/, 1]];
   // קישורים ישנים עם המפתחות הקודמים של /swipe (‏?type=apt, ‏c_office...)
   var TYPE_ALIAS = { apt: 'flats', garden: 'flats', roof: 'flats', penthouse: 'flats', c_office: 'office', c_shop: 'shop', c_industry: 'industry', c_storage: 'warehouse', c_land: 'comm_land' };
@@ -745,17 +653,6 @@
     if (key === 'comm') return isComm(p);
     if (t[3]) return isComm(p) && t[2].test(p.property_type || '');
     return !isComm(p) && t[2].test(p.property_type || '');
-  }
-  /* מגורים למודעה: לא מסחרי, ולא משרד/חנות/תעשייה/מחסן/מרלו״ג לפי אותם ביטויים.
-     מגרש למגורים נשאר (הביטוי של מגרש מסחרי רחב מדי). */
-  var RES_SKIP = { office: 1, shop: 1, industry: 1, warehouse: 1, logistics: 1 };
-  function residentialOk(p) {
-    if (isComm(p)) return false;
-    var t = p.property_type || '';
-    for (var i = 0; i < TYPES.length; i++) {
-      if (RES_SKIP[TYPES[i][0]] && TYPES[i][2] && TYPES[i][2].test(t)) return false;
-    }
-    return true;
   }
   var SORTS = [['rec', 'מומלצים'], ['new', 'חדשים ביותר'], ['price_asc', 'מחיר: מהנמוך לגבוה'], ['price_desc', 'מחיר: מהגבוה לנמוך'], ['ppsqm', 'מחיר למ״ר'], ['size', 'שטח: מהגדול לקטן']];
   var sortKey = 'rec';
@@ -785,7 +682,7 @@
   function writeUrl() {
     try {
       var q = new URLSearchParams(location.search);
-      ['deal', 'cdeal', 'area', 'rooms', 'budget', 'pmin', 'pmax', 'type', 'photos', 'fair', 'sort', 'view', 'layout', 'hf', 'pid'].forEach(function (k) { q.delete(k); });
+      SwipeCard.PARAMS.forEach(function (k) { q.delete(k); });
       if (extQs) q.set('hf', extQs);
       if (view === 'list' && listLayout === 'rows') q.set('layout', 'rows');
       // התצוגה בכתובת (‏P1-L): "אחורה" מדף נכס חוזר לרשימה או למפה, ולא להחלקה
@@ -1755,15 +1652,15 @@
   /* ‏first: מה ש-swipe-first.js כבר מציג (רק בבנייה הראשונה). אם הנכס עדיין בחפיסה של הסינון הזה
      הוא נשאר ראשון, מאותה תמונה; אם לא (ירד, או סינון אחר) - החפיסה הרגילה מחליפה אותו */
   function adoptFirst(first, props) {
-    var p = first && !pidWant && props.filter(function (x) { return String(x.id) === first.id; })[0];
-    if (!p) return false;
+    if (!first || pidWant || !props.some(function (x) { return String(x.id) === first.id; })) return null;
     pidWant = first.id;
     // אותו רוחב שכבר התבקש - אחרת warm היה מוריד את אותה תמונה פעם שנייה
-    first.urls.forEach(function (u) { var z = first.size[u]; SRCW.set(u, heroW()); if (z) noteRatio(u, z[0], z[1], true); });
-    return true;
+    first.urls.forEach(function (u) { var z = first.size[u]; SRCW.set(u, SwipeCard.hero(u).w); if (z) noteRatio(u, z[0], z[1], true); });
+    return first;
   }
   function buildDeck(first) {
-    var props = deckProps(), adopted = adoptFirst(first, props);
+    var props = deckProps();
+    first = adoptFirst(first, props);
     /* ‏R8: מי שכבר ראה נכסים - קודם חדשים, ירידות מחיר ומה שעוד לא נראה; אחריהם כרטיס "ראיתם
        את כל הנכסים בסינון הזה", ורק ממנו מה שכבר נראה (הישן קודם). ביקור ראשון - כמו היום */
     var part = seenCount() ? seenSplit(props) : null, npAgain = [];
@@ -1792,7 +1689,7 @@
     var out = [], used = {}, pos = 1, sinceNon = Infinity, sinceSpon = Infinity, due = [], boostDue = false, lastBoost = false, propN = 0;
     var placed = {};
     var ssOf = function (p) { var s_ = part && part.state.get(p.id); return s_ === 'new' || s_ === 'drop' ? s_ : part ? (s_ === 'seen' ? 'seen' : 'unseen') : ''; };
-    if (pinned) { out.push({ slot: 'property', p: pinned, ss: ssOf(pinned), pos: pos++, photo: adopted ? first.at : 0 }); propN++; sinceNon = 1; }
+    if (pinned) { out.push({ slot: 'property', p: pinned, ss: ssOf(pinned), pos: pos++, photo: first ? first.at : 0 }); propN++; sinceNon = 1; }
     while (rest.length || fairQ.length) {
       slotsAt(pos, longDeck).forEach(function (k) { due.push({ kind: k, until: pos + SEQ_CONFIG.deferMax }); });
       due = due.filter(function (d) { return d.until >= pos; });
@@ -1849,7 +1746,7 @@
     if (DEBUG) { npAssert(out); seqAssert(out); }
     deck = out; idx = 0; history_ = [];
     $('swSortN').textContent = countLabel(shownCount());
-    renderDeck(false, adopted ? first.img : null);
+    renderDeck(false, first && first.img);
     syncResetSeen();
     // הרשימה מצוירת רק כשהיא מוצגת (‏setView מצייר בכניסה אליה): ציור נסתר הוריד עשרות תמונות קטנות
     if (view === 'list') renderList();
@@ -1906,14 +1803,14 @@
       }
       /* הכרטיס העליון: התמונה החדה יוצאת מיד (srcset 400/800), והטשטוש רק ברקע */
       var heroNow = !!(top && base && sp !== 'ba');
-      if (heroNow) { go = true; preloadHero(base); }
+      if (heroNow) { go = true; SwipeCard.preload(base); }
       var img = ph.length ? '<img class="sw-cblur" aria-hidden="true" alt="" data-u="' + esc(base) + '" src="' + esc(sized(base, 40)) + '">' +
         '<img class="sw-cimg' + (fit === 'pending' ? ' sw-wait' : '') + '" draggable="false" data-fb="sw-cimg" data-u="' + esc(base) + '" ' +
         (heroNow ? heroAttr(base) : (go ? imgSrc(base, sp === 'ba' ? cardW() : srcW(base)) : 'data-pend="1"')) + ' alt="' + esc(title(p)) + '"' + (top ? ' fetchpriority="high"' : '') + ' decoding="async">'
         : np || imgFallback(title(p)).replace('sw-img-fb', 'sw-img-fb sw-cimg');
       var gestureHint = (top && !gestured && idx === 0) ? '<p class="sw-gesture-hint">ימינה שומרים · שמאלה מדלגים</p>' : '';
       var bars = '<div class="sw-bars" aria-hidden="true">' + barsHtml(ph, at) + '</div>';
-      var facts = [rooms(p) ? rooms(p) + ' חד׳' : '', p.size_sqm ? p.size_sqm + ' מ״ר' : '', p.floor != null && p.floor !== '' ? 'קומה ' + p.floor : ''].filter(Boolean).join(' · ');
+      var facts = SwipeCard.facts(p);
       // ‏OpenHouse.live נבדק בכל ציור: חלון שנסגר בזמן שהדף פתוח מוריד את התג בכרטיס הבא
       var nofee = fairLive(p);
       return '<article class="sw-card' + (sp ? ' is-' + sp : '') + (np ? ' is-np' : '') + (hasReel(p) && VBAD.has(reelUrl(p)) ? ' reel-err' : '') + '" data-slot="property"' + (nofee ? ' data-nofee' : '') +
@@ -1921,7 +1818,7 @@
         (ru ? ' data-reel="' + esc(ru) + '"' : '') + (vlock ? ' data-vlock="1"' : '') +
         ' aria-label="' + esc((nofee ? NO_FEE + ', ' : '') + title(p) + ', ' + fmtPrice(p)) + '">' + img + gestureHint +
         '<div class="sw-vlayer">' + (sp ? layerHtml(p, sp) : '') + '</div>' + bars + dbg +
-        '<div class="sw-ctop"><span class="sw-tag ' + (p.deal_type === 'rent' ? 'is-rent' : 'is-sale') + '">' + (isComm(p) ? 'מסחרי' : p.deal_type === 'rent' ? 'להשכרה' : 'למכירה') + '</span>' +
+        '<div class="sw-ctop"><span class="sw-tag ' + (p.deal_type === 'rent' ? 'is-rent' : 'is-sale') + '">' + SwipeCard.tag(p) + '</span>' +
         (nofee ? nofeeTag() : '') +
         (c.ss === 'new' ? '<span class="sw-tag is-new">חדש</span>' : c.ss === 'drop' ? '<span class="sw-tag is-drop">המחיר ירד</span>' : '') +
         (p.property_type ? '<span class="sw-tag is-type">' + esc(p.property_type) + '</span>' : '') +
@@ -2454,7 +2351,6 @@
      מ-nextPhoto, כדי שהחלון יזוז עם ההקשה), והתמונה השנייה של הכרטיסים +1 ו-+2. סדר הבקשות הוא
      העדיפות, ו-‏warm עצמה בעדיפות נמוכה. ב-‏Save-Data נשארת התמונה הבאה בלבד. אחורה לא נטען: נמדד,
      ואין בו תועלת (תמונה שכבר נראתה במטמון), ובעטיפה מ-0 זה בייטים לשקופית שכמעט אף אחד לא פותח */
-  function lean() { var cn = navigator.connection; return !!(cn && (cn.saveData || /(^|-)2g$/.test(cn.effectiveType || ''))); }
   function warmCarousel(c) {
     if (!c || c.slot !== 'property') return;
     var ph = slides(c.p), n = ph.length, at = c.photo || 0;
@@ -4899,8 +4795,10 @@
       if (!urlHasFilter && !cameBack() && view === 'deck') maybeTour();
       maybeResume();
       /* לחיצה שנעשתה על הכרטיס מהשרת לפני שהגענו לכאן - רק אם הוא עדיין הכרטיס העליון */
-      var asked = first && first.asked && cur() && cur().p && String(cur().p.id) === first.id;
-      if (asked) { var askedBtn = first.asked === '[data-up]' ? $('swTopCard').querySelector(first.asked) : document.querySelector(first.asked); if (askedBtn) askedBtn.click(); }
+      if (first && first.asked && cur() && cur().p && String(cur().p.id) === first.id) {
+        var askedBtn = document.querySelector(first.asked);
+        if (askedBtn) askedBtn.click();
+      }
       var v0 = params.get('view');
       var hs = history.state;
       if (v0 === 'likes' && hs && hs.swView === 'likes') likesResume = hs.from === 'map' || hs.from === 'list' ? hs.from : 'deck';

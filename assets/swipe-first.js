@@ -25,10 +25,10 @@
 
   function pick(cards) {
     var seen = stored('localStorage', 'sk_swipe_seen_v1', {}), items = seen.items || {};
-    var likes = window.ShukLikes ? ShukLikes.list() : stored('localStorage', 'sk_swipe_likes', []);
+    var likes = window.ShukLikes ? ShukLikes.list() : [];
     var paid = window.ShukPaidSocial();
     var ok = cards.filter(function (c) {
-      return !items[c.id] && likes.indexOf(c.id) < 0 && (!paid || (c.deal === 'sale' && !/משרד|חנו|מסחרי|קליניק|תעשי|מחסן|מרלו/.test(c.type)));
+      return !items[c.id] && likes.indexOf(c.id) < 0 && (!paid || (c.deal === 'sale' && c.res));
     });
     /* מי שחוזר/ת רואה קודם את מה שעלה מאז הביקור הקודם (‏seenState ב-swipe.js) */
     var visit = stored('sessionStorage', 'sk_swipe_visit', null), since = visit ? (visit.r ? visit.p : 0) : seen.last;
@@ -45,29 +45,12 @@
   if (!window.CityContext || !CityContext.isDefault()) return;
   var card = pick(parse(el.textContent, []));
   if (!card) return;
+  el = null;
 
-  var cn = navigator.connection;
-  var lean = !!(cn && (cn.saveData || /(^|-)2g$/.test(cn.effectiveType || '')));
-  /* אותן כתובות בדיוק כמו heroAttr ב-swipe.js, אחרת התמונה יורדת פעמיים */
-  function sized(u, w) {
-    return u.replace('/storage/v1/object/public/', '/storage/v1/render/image/public/').split(/[?#]/)[0] + '?width=' + w + '&resize=contain&quality=70';
-  }
-  function own(u) { return u.indexOf('/storage/v1/object/public/') > 0; }
-  function srcset(u) { return sized(u, 400) + ' 400w' + (lean ? '' : ', ' + sized(u, 800) + ' 800w'); }
-  function src(u) { return sized(u, lean ? 400 : 800); }
-  function setImg(im, u) { im.sizes = '100vw'; im.srcset = srcset(u); im.src = src(u); }
-
-  var pre = document.createElement('link');
-  pre.id = 'swHeroPre'; pre.rel = 'preload'; pre.as = 'image';
-  pre.setAttribute('imagesrcset', srcset(card.ph[0]));
-  pre.setAttribute('imagesizes', '100vw');
-  pre.setAttribute('fetchpriority', 'high');
-  pre.href = src(card.ph[0]);
-  document.head.appendChild(pre);
-
-  /* רק התמונות הרצופות מהאחסון שלנו: על מה שאחריהן מחליפים רק ב-swipe.js */
-  var ph = [];
-  for (var i = 0; i < card.ph.length && own(card.ph[i]); i++) ph.push(card.ph[i]);
+  /* אותן כתובות ואותה התאמה כמו ב-swipe.js (‏SwipeCard), אחרת התמונה יורדת פעמיים או קופצת */
+  var C = window.SwipeCard, ph = card.ph;
+  function setImg(im, u) { var h = C.hero(u); im.sizes = '100vw'; im.srcset = h.srcset; im.src = h.src; }
+  C.preload(ph[0]);
 
   var at = 0, asked = null, box = null, img = null, size = {}, ahead = {};
 
@@ -82,21 +65,9 @@
     setImg(im, ph[n]);
     return im;
   }
-  /* כמו fitCard ב-swipe.js: לרוחב בטלפון - חלון, במחשב - מסגרת, לאורך - כל הכרטיס, ותמונה קטנה
-     (המקור צר ממה שביקשנו) לא נמתחת מעבר ל-1.5×. ‏size: ‏[רוחב, גובה] של התמונה */
-  function fit(size) {
-    var cardEl = box.firstChild, w = cardEl.offsetWidth, h = cardEl.offsetHeight;
-    if (!w || !h) return;
-    var r = size[0] / size[1], c = w / h, mode = 'cover', phone = window.innerWidth < 760 && c < 1;
-    var dpr = Math.min(window.devicePixelRatio || 1, 2), small = size[0] < (lean ? 400 : 800) - 2;
-    if (Math.min(r, c) / Math.max(r, c) < 0.72) {
-      if (small && (phone ? size[1] * 1.5 < h : size[0] * 1.5 / dpr < w)) mode = 'low';
-      else mode = !phone ? 'frame' : r < 0.9 ? 'cover' : 'window';
-    }
-    cardEl.setAttribute('data-fit', mode);
-    if (mode === 'window') cardEl.style.setProperty('--win-h', Math.round(Math.min(h * 0.62, w / (r * 0.6))) + 'px');
-    else cardEl.style.removeProperty('--win-h');
-    img.style.width = mode === 'low' ? Math.round(Math.min(w * 0.92, size[0] * 1.5 / dpr)) + 'px' : '';
+  function fit(z) {
+    var el_ = box.firstChild;
+    if (el_.offsetWidth) C.fitImg(el_, img, z[0], z[1], el_.offsetWidth, el_.offsetHeight);
   }
   function shown() {
     if (!box || !img.naturalWidth) return;
@@ -112,8 +83,8 @@
     var swap = function () {
       if (!box || at + step !== n) return;
       at = n;
-      if (size[ph[n]]) fit(size[ph[n]]);
       setImg(img, ph[n]);
+      if (size[ph[n]]) fit(size[ph[n]]);
       if (img.complete) shown();
       box.querySelectorAll('.sw-bars span').forEach(function (b, k) { b.className = k === at ? 'on' : ''; });
       box.querySelector('.sw-count').textContent = (at + 1) + '/' + card.n;
@@ -122,11 +93,11 @@
   }
 
   /* לחיצה לפני ש-swipe.js מוכן: נשמרת האחרונה ומבוצעת ב-take(). בלי זה הכפתור נראה חי ולא עושה כלום */
-  var BUTTONS = '#swLike,#swSkip,#swRailAdv,#swRailSpec,#swRailShare';
+  var DETAILS = '#swTopCard [data-up]';
   function onClick(e) {
-    var b = e.target.closest(BUTTONS);
+    var b = e.target.closest('#swLike,#swSkip,#swRail button');
     if (b) asked = '#' + b.id;
-    else if (box.contains(e.target) && e.target.closest('[data-up]')) asked = '[data-up]';
+    else if (box.contains(e.target) && e.target.closest('[data-up]')) asked = DETAILS;
     else return;
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -138,7 +109,7 @@
     var dx = e.clientX - down[0], dy = e.clientY - down[1], tap = down[2];
     down = null;
     if (Math.abs(dx) > 100) asked = dx > 0 ? '#swLike' : '#swSkip';
-    else if (dy < -90) asked = '[data-up]';
+    else if (dy < -90) asked = DETAILS;
     else if (tap && Math.abs(dx) < 7 && Math.abs(dy) < 7) {
       var r = box.getBoundingClientRect();
       go(e.clientX - r.left < r.width / 2 ? 1 : -1);   // ‏RTL: צד שמאל = הבאה
@@ -155,7 +126,7 @@
       box = document.createElement('div');
       box.className = 'sw-top-card';
       box.innerHTML = '<article class="sw-card" data-slot="property" data-fit="cover" aria-label="' + e(card.title + ', ' + card.price) + '">' +
-        '<img class="sw-cblur" aria-hidden="true" alt="" src="' + e(sized(card.ph[0], 40)) + '">' +
+        '<img class="sw-cblur" aria-hidden="true" alt="" src="' + e(C.sized(ph[0], 40)) + '">' +
         '<img class="sw-cimg sw-wait" draggable="false" alt="' + e(card.title) + '" fetchpriority="high" decoding="async">' +
         '<div class="sw-bars" aria-hidden="true">' + bars + '</div>' +
         '<div class="sw-ctop"><span class="sw-tag ' + (card.deal === 'rent' ? 'is-rent' : 'is-sale') + '">' + e(card.tag) + '</span>' +
@@ -184,9 +155,10 @@
       if (!box) return null;
       document.removeEventListener('click', onClick, true);
       img.removeEventListener('load', shown);
-      box = null;
       var urls = ph.filter(function (u, k) { return !k || ahead[k]; });
-      return { id: card.id, at: at, img: img, urls: urls, size: size, asked: asked };
+      var out = { id: card.id, at: at, img: img, urls: urls, size: size, asked: asked };
+      box = img = null; ahead = {};   // לא מחזיקים את התמונות לאורך כל הביקור
+      return out;
     }
   };
 })();
