@@ -116,6 +116,8 @@ html body.sw-body.sw-locked{overflow:hidden}
 .sw-act{position:relative;display:inline-flex;align-items:center;justify-content:center;width:60px;height:60px;border-radius:50%;border:1.5px solid var(--sw-line);
   background:#fff;color:var(--sw-navy);cursor:pointer;box-shadow:0 4px 12px rgba(13,27,61,.07);text-decoration:none}
 .sw-act svg{width:26px;height:26px}
+.sw-act{transition:transform .14s var(--ease-out)}
+.sw-act:active{transform:scale(.9)}
 .sw-act-skip{color:#b3261e;width:64px;height:64px}
 .sw-act-like{color:var(--fav-green);width:64px;height:64px}
 .sw-act-like[aria-pressed="true"]{background:var(--fav-green-bg)}
@@ -259,10 +261,11 @@ html body #swCta{background:var(--sw-gold);color:var(--sw-deep)}
 .sw-gal{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:4px}
 .sw-gal > img,.sw-gimg{width:220px;height:150px;flex:none;border-radius:14px;object-fit:cover;scroll-snap-align:start}
 .sw-gal-n{margin:6px 0 0;color:var(--sw-body);font-size:13px}
-.sw-dprice{margin:12px 0 0;font-size:22px;font-weight:800;color:var(--sw-navy)}
-.sw-dtitle{margin:2px 0 0;font-size:16px;font-weight:700}
+.sw-dhead{padding-inline-end:52px}   /* ה-✕ */
+.sw-dprice{margin:0;font-size:26px;line-height:1.15;font-weight:800;color:var(--sw-navy)}
+html body .sw-dtitle{margin:2px 0 0;font-size:17px;font-weight:700;line-height:1.3;color:var(--sw-title)}
 .sw-daddr{margin:4px 0 0;color:var(--sw-body);font-size:14px}
-.sw-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:12px}
+.sw-tiles{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;margin-top:12px}
 .sw-tiles div{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:2px;padding:8px 4px;border-radius:12px;background:#f4f6fb;text-align:center}
 .sw-tiles span{font-size:12px;color:var(--sw-body)}
 /* ערך ארוך ("חנויות/שטחי מסחר") נשבר לשתי שורות ולא "..." */
@@ -290,27 +293,43 @@ html body #swCta{background:var(--sw-gold);color:var(--sw-deep)}
 .sw-dsheet .sw-cta-bar{position:relative;z-index:2;border-radius:0;padding:10px 16px calc(10px + var(--sw-safe-b));
   border-top:1px solid #e6e9f1;box-shadow:0 -8px 20px rgba(13,27,61,.08)}
 .sw-dsheet .sw-cta-bar .sw-gold{min-height:52px;border-radius:14px;box-shadow:0 4px 12px rgba(201,162,39,.28)}
+/* פס הקשר: עם מספר - וואטסאפ, חיוג והשארת פרטים; כשהטופס פתוח - רק האישור והשליחה */
+.sw-dsheet .sw-cta-bar.has-phone{display:grid;grid-template-columns:1.4fr 1fr 1.2fr;gap:9px}
+.sw-cta-bar :is(.sw-wa-btn,.sw-cta-call){min-height:52px;border-radius:14px;font-size:16px}
+.sw-cta-call{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+html body #swSheet:not(.is-lead) .has-phone #swCta{padding:0 6px;border:1.5px solid var(--sw-navy);background:#fff;color:var(--sw-navy);font-size:14.5px;font-weight:700;line-height:1.15;box-shadow:none}
+#swSheet.is-lead .sw-cta-bar>a{display:none}
+/* הטופס הפתוח עולה לראש הגיליון, מעל פרטי הנכס */
+#swSheet.is-lead #swTabInfo{display:flex;flex-direction:column}
+#swSheet.is-lead .sw-contact{order:-1;margin-bottom:18px}
+/* גרירת הידית למטה סוגרת (‏dragDown): שטח מגע רחב סביב הפס */
+.sw-dsheet .sw-grip{position:relative;z-index:4;touch-action:none;cursor:grab}
+.sw-dsheet .sw-grip::before{content:"";position:absolute;inset:-9px -70px -12px}
+.sw-ldone{display:flex;align-items:center;gap:10px}
+.sw-ldone svg{width:44px;height:44px;flex:none;color:var(--fav-green)}
+@media (prefers-reduced-motion:no-preference){
+  .sw-ldone circle{stroke-dasharray:145;animation:swDraw .5s var(--ease-out) backwards;--len:145}
+  .sw-ldone path{stroke-dasharray:36;animation:swDraw .28s .4s var(--ease-out) backwards;--len:36}
+  /* החץ שעל כפתור הפרטים קופץ עד שהגיליון נפתח פעם אחת במכשיר */
+  body:not(.sw-up-known) .sw-top-card .sw-upic{animation:swUpHint 1.2s 1.4s ease-in-out 3}
+}
+@keyframes swDraw{from{stroke-dashoffset:var(--len)}to{stroke-dashoffset:0}}
+@keyframes swUpHint{0%,60%,100%{transform:none}30%{transform:translateY(-6px)}}
+.sw-upic{display:inline-block}
+.sw-flyheart{position:fixed;top:0;left:0;z-index:640;width:64px;height:64px;font-size:60px;line-height:64px;text-align:center;color:var(--fav-green);
+  -webkit-text-stroke:2px #fff;pointer-events:none}
 .sw-dsheet .sw-dscroll{padding-bottom:20px}
 
 /* ההדרכה */
 .sw-tour{position:fixed;z-index:650;overflow:hidden;border-radius:20px;pointer-events:none;color:#fff;
   background:linear-gradient(to bottom,rgba(13,27,61,.32) 0%,rgba(13,27,61,.32) 45%,rgba(13,27,61,.86) 100%);animation:swFade .25s var(--ease-out) both}
-.sw-tour.is-up{background:linear-gradient(to bottom,rgba(13,27,61,.8) 0%,rgba(13,27,61,.32) 45%,rgba(13,27,61,.32) 100%)}
-/* בזמן ההדרכה פרטי הכרטיס מוסתרים, כדי שהכיתוב של הטיפ ייקרא (כמו בדוגמה של תומר) */
-/* בטיפ הראשון המחיר נשאר (מעומעם); רק בטיפ ההחלקה למעלה הפרטים מוסתרים */
 .sw-card.sw-touring .sw-cbody{opacity:.35}
-.sw-card.sw-touring-up .sw-cbody{visibility:hidden}
-.sw-card.sw-touring .sw-vpill{display:none}
+.sw-card.sw-touring :is(.sw-vpill,.sw-gesture-hint){display:none}
 @keyframes swFade{from{opacity:0}to{opacity:1}}
 .sw-tour-art{position:absolute;inset:0}
-.sw-tour .sw-tour-step,.sw-tour .sw-tour-text,.sw-tour .sw-tour-sub{color:#fff}
+.sw-tour .sw-tour-text,.sw-tour .sw-tour-sub{color:#fff}
 .sw-tour-ctl{position:absolute;left:14px;right:14px;bottom:16px;display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center}
-.sw-tour.is-up .sw-tour-ctl{bottom:auto;top:8%}
-.sw-tour-dots{display:inline-flex;gap:4px;margin-inline-start:8px;vertical-align:middle}
-.sw-tour-dots i{width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,.45)}
-.sw-tour-dots i.on{background:#c9a227}
 .sw-tour-ok{min-height:44px;padding:0 22px;box-shadow:0 0 0 1px #fff}
-.sw-tour-step{margin:0;padding:3px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.35);background:rgba(13,27,61,.45);font-size:11.5px;font-weight:800}
 .sw-tour-text{margin:0;font-size:22px;font-weight:900;line-height:1.2;letter-spacing:.02em;text-shadow:0 2px 10px rgba(13,27,61,.7);text-wrap:balance}
 .sw-tour-sub{margin:0;font-size:12.5px;font-weight:500;line-height:1.45;opacity:.92;text-shadow:0 1px 6px rgba(13,27,61,.7)}
 .sw-tour-btns{display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:nowrap;margin-top:4px;pointer-events:auto}
@@ -321,30 +340,6 @@ html body #swCta{background:var(--sw-gold);color:var(--sw-deep)}
 .sw-co-arrows{position:absolute;left:50%;top:30%;width:250px;transform:translate(-50%,-50%);display:flex;justify-content:space-between;direction:ltr;font-size:22px;font-weight:900;text-shadow:0 1px 6px rgba(13,27,61,.6)}
 .sw-co-hand-x{position:absolute;left:50%;top:30%;margin-left:-21px;margin-top:-6px;--hx:90px;animation:swCoHand2 4.2s ease-in-out infinite}
 .sw-tour.is-still .sw-co-hand-x{animation:none}
-/* טיפ 2: הקשה על צדי התמונה */
-.sw-co-vline{position:absolute;top:16%;bottom:36%;left:50%;border-left:2.5px dashed rgba(255,255,255,.9)}
-.sw-co-zone{position:absolute;top:20%;bottom:38%;width:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
-.sw-co-zone.is-left{left:0}.sw-co-zone.is-right{right:0}
-.sw-co-zone b{font-size:21px;font-weight:900;line-height:1.2;letter-spacing:.06em;text-align:center;text-shadow:0 2px 10px rgba(13,27,61,.7)}
-.sw-co-tapwrap{position:relative}
-.sw-co-tap{display:block;animation:swCoTap 1.8s ease-in-out 3}
-.sw-co-tap.is-late,.sw-co-rip.is-late{animation-delay:.9s}
-.sw-co-rip{position:absolute;left:5px;top:-6px;width:24px;height:24px;border-radius:50%;border:2px solid #fff;opacity:0;animation:swCoRip 1.8s ease-out 3}
-/* טיפ 3: החלקה למעלה - קו מקווקו אנכי שהיד מטפסת עליו, כמו בטיפ ההקשה */
-.sw-co-uline{position:absolute;left:50%;top:50%;bottom:118px;border-left:2.5px dashed rgba(255,255,255,.9)}
-.sw-co-uword{position:absolute;left:calc(50% + 16px);right:12px;top:54%;font-size:21px;font-weight:900;line-height:1.2;
-  letter-spacing:.06em;text-align:center;text-shadow:0 2px 10px rgba(13,27,61,.7)}
-.sw-co-hand-y .sw-co-rip{left:5px;top:-6px;animation:swCoRip 3.2s ease-out 2}
-.sw-tour.is-up .sw-tour-ctl{top:6%}
-.sw-co-hand-y{position:absolute;left:50%;bottom:120px;margin-left:-21px;--hy:-105px;animation:swCoUpH 3.2s ease-in-out 2}
-.sw-co-ups{position:absolute;left:50%;bottom:160px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;opacity:.9}
-.sw-co-ups svg{width:30px;height:30px}.sw-co-ups svg+svg{margin-top:-16px}
-.sw-co-peek{position:absolute;left:10px;right:10px;bottom:0;height:104px;padding:8px 14px;border-radius:20px 20px 0 0;background:#fff;color:#1b1f2a;
-  box-shadow:0 -10px 30px rgba(13,27,61,.35);text-align:start;animation:swCoPeek 3.2s ease-in-out 2}
-.sw-co-peek i{display:block;width:40px;height:5px;margin:0 auto 8px;border-radius:3px;background:#c6ccd9}
-.sw-co-peek b{display:block;font-size:14px;font-weight:800}
-.sw-co-peek span{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-.sw-co-peek em{font-style:normal;font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;background:rgba(14,42,107,.08);color:#0e2a6b}
 /* הכרטיס עצמו זז עם ההדרכה */
 /* לולאה: 3 שניות תנועה ו-1.2 שניות מנוחה, עד שנוגעים בכרטיס (‏sw-co-still) */
 .sw-card.sw-co-wig{animation:swCoWig2 4.2s ease-in-out infinite}
@@ -355,16 +350,6 @@ html body #swCta{background:var(--sw-gold);color:var(--sw-deep)}
 @keyframes swCoHand2{0%,6%{transform:translate(0,0)}16%,21%{transform:translate(var(--hx),-6px) rotate(14deg)}30%,37%{transform:translate(0,0)}47%,53%{transform:translate(calc(var(--hx) * -1),-6px) rotate(-14deg)}61%,100%{transform:translate(0,0)}}
 @keyframes swCoSL{0%,10%{opacity:0}16%,24%{opacity:1}31%,100%{opacity:0}}
 @keyframes swCoSS{0%,41%{opacity:0}47%,56%{opacity:1}63%,100%{opacity:0}}
-.sw-card.sw-co-upc{animation:swCoUpC 3.2s ease-in-out 2}
-@keyframes swCoWig{0%,8%{transform:none}22%,30%{transform:translateX(12%) rotate(5deg)}42%,52%{transform:none}66%,74%{transform:translateX(-12%) rotate(-5deg)}86%,100%{transform:none}}
-@keyframes swCoHand{0%,8%{transform:translate(0,0)}22%,30%{transform:translate(var(--hx),-6px) rotate(14deg)}42%,52%{transform:translate(0,0)}66%,74%{transform:translate(calc(var(--hx) * -1),-6px) rotate(-14deg)}86%,100%{transform:translate(0,0)}}
-@keyframes swCoL{0%,14%{opacity:0;transform:scale(.7)}22%,34%{opacity:1;transform:scale(1)}44%,100%{opacity:0;transform:scale(.9)}}
-@keyframes swCoS{0%,58%{opacity:0;transform:scale(.7)}66%,78%{opacity:1;transform:scale(1)}88%,100%{opacity:0;transform:scale(.9)}}
-@keyframes swCoTap{0%,30%,100%{transform:scale(1)}15%{transform:scale(.84)}}
-@keyframes swCoRip{0%{transform:scale(.3);opacity:0}10%{opacity:.9}60%,100%{transform:scale(2);opacity:0}}
-@keyframes swCoUpH{0%{transform:translateY(0);opacity:0}10%{transform:translateY(0);opacity:1}45%{transform:translateY(var(--hy));opacity:1}60%,100%{transform:translateY(var(--hy));opacity:0}}
-@keyframes swCoUpC{0%,10%{transform:none}45%,70%{transform:translateY(-6%)}100%{transform:none}}
-@keyframes swCoPeek{0%,10%{transform:translateY(100%)}45%,100%{transform:translateY(0)}}
 @media (min-width:1024px){
   .sw-hand{width:64px;height:64px}
   .sw-tour{border-radius:22px}
@@ -372,17 +357,13 @@ html body #swCta{background:var(--sw-gold);color:var(--sw-deep)}
   .sw-tour-sub{font-size:14px}
   .sw-co-hline{width:300px;margin-left:-150px}.sw-co-arrows{width:340px}
   .sw-co-hand-x{--hx:120px;margin-left:-25px}
-  .sw-co-zone b{font-size:24px}
-  .sw-co-hand-y{bottom:150px;--hy:-120px}.sw-co-ups{bottom:190px}.sw-co-peek{height:120px}
-  .sw-co-uline{bottom:134px}.sw-co-uword{font-size:24px}
   .sw-tour-ctl{bottom:22px}
 }
 @media (prefers-reduced-motion:reduce){
-  .sw-tour,.sw-co-hand-x,.sw-co-tap,.sw-co-hand-y,.sw-co-peek,.sw-card.sw-co-wig,.sw-card.sw-co-upc{animation:none !important}
+  .sw-tour,.sw-co-hand-x,.sw-card.sw-co-wig{animation:none !important}
   .sw-card.sw-co-wig .sw-stamp{animation:none !important}
-  .sw-co-rip{display:none}
 }
-.sw-toast{position:fixed;bottom:calc(90px + var(--sw-safe-b) + var(--shuk-cookie-h,0px));left:50%;transform:translateX(-50%);z-index:700;padding:10px 16px;border-radius:12px;background:var(--sw-navy);color:#fff}
+.sw-toast{position:fixed;width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;bottom:calc(90px + var(--sw-safe-b) + var(--shuk-cookie-h,0px));left:50%;transform:translateX(-50%);z-index:700;padding:10px 16px;border-radius:12px;background:var(--sw-navy);color:#fff}
 
 /* בתצוגת ההחלקה הגיליון נעצר מעל שורת הפעולות (חיוג, דילוג, ביטול, שמירה, וואטסאפ) ולא מכסה אותה - בטלפון ובמחשב */
 @media (min-width:1024px){
@@ -516,33 +497,13 @@ body.sw-locked .sw-ba-hand{display:none}
 /* היד היא ההסבר - בזמן שהיא זזה, בלי "גררו להשוואה" שמתחתיה; עם reduced-motion היד סטטית והשורה נשארת */
 @media (prefers-reduced-motion:no-preference){.sw-ba.has-hand .sw-ba-hint{display:none}}
 @media (prefers-reduced-motion:reduce){.sw-ba-hand{animation:none}}
-/* צעד ההדרכה על ההדמיה: וילון קטן עם ידית ויד */
-.sw-co-ba{position:absolute;left:50%;top:26%;width:220px;height:120px;margin-left:-110px;border-radius:14px;overflow:hidden;
-  background:linear-gradient(90deg,#c9b99a 0 50%,#dfe8f2 50% 100%);box-shadow:0 6px 18px rgba(0,0,0,.25)}
-.sw-co-ba-line{position:absolute;top:0;bottom:0;left:50%;width:2px;margin-left:-1px;background:#fff;animation:swCoBa 2.4s ease-in-out infinite}
-.sw-co-ba-knob{position:absolute;top:50%;left:50%;width:40px;height:40px;margin:-20px 0 0 -20px;border-radius:50%;background:#fff;color:#0d1b3d;display:flex;align-items:center;justify-content:center;
-  font-weight:900;letter-spacing:2px;direction:ltr;animation:swCoBa 2.4s ease-in-out infinite}
-.sw-co-ba-hand{position:absolute;top:58%;left:50%;width:34px;height:34px;margin-left:-4px;animation:swCoBa 2.4s ease-in-out infinite}
-.sw-co-ba-hand .sw-hand{width:34px;height:34px}
-.sw-co-ba b{position:absolute;top:8px;padding:2px 8px;border-radius:999px;background:rgba(13,27,61,.6);color:#fff;font-size:11px;font-weight:800;white-space:nowrap}
-.sw-co-ba b.is-before{right:8px}.sw-co-ba b.is-after{left:8px}
-@keyframes swCoBa{0%,100%{transform:translateX(-36px)}50%{transform:translateX(36px)}}
-.sw-tour.is-still .sw-co-ba *{animation:none}
-@media (prefers-reduced-motion:reduce){.sw-co-ba *{animation:none !important}}
 /* הרצועה היא רק אלמנט המקלדת (‏role=slider) סביב הידית; את הגרירה מקבלת כל התמונה */
 .sw-ba-strip{position:absolute;top:calc(var(--ba-y) - 32px);left:calc(var(--pos) - 32px);z-index:2;width:64px;height:64px;border-radius:50%;pointer-events:none}
 .sw-ba-strip:focus-visible{outline:3px solid #e5c76a;outline-offset:-3px;border-radius:12px}
-/* הזמנה: התמונה הראשונה מטושטשת, והתוכן ב-62% העליונים */
-.sw-card.is-invite .sw-cimg{filter:blur(10px) brightness(.6) saturate(1.1);transform:scale(1.1)}
-.sw-inv{position:absolute;top:0;left:0;right:0;height:62%;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:56px 22px 0;text-align:center}
-html body .sw-inv-t{margin:0;font-family:Heebo,system-ui,sans-serif;font-size:22px;font-weight:800;color:#fff;text-wrap:balance}
-.sw-inv-s{margin:0;font-size:14.5px;font-weight:600;color:rgba(255,255,255,.92)}
-.sw-inv-b{min-height:48px;margin-top:6px;padding:0 22px;border-radius:999px;background:#c9a227;color:#0d1b3d;font-size:16px;font-weight:800}
 @media (min-width:1024px){
   .sw-vpill{top:56px;padding:10px 16px;font-size:15px}
   .sw-vcta{font-size:14.5px}
   .sw-ba-lbl{top:58px}
-  html body .sw-inv-t{font-size:26px}.sw-inv-s{font-size:16px}
 }
 /* לשוניות הגיליון: פרטים | ✨ הדמיה */
 .sw-tabs{position:sticky;top:-12px;z-index:3;display:flex;gap:4px;margin:-4px 0 12px;margin-inline-end:46px;padding:4px;border-radius:14px;background:var(--sw-cream,#f4f1e8)}
@@ -650,9 +611,9 @@ html body .sw-st-prog p{margin:0;font-weight:700;color:#fff;text-shadow:0 1px 6p
   animation:swBsUp .34s var(--ease-drawer) both;transition:transform .2s var(--ease-out);touch-action:pan-y}
 .sw-bs.is-tall,.sw-bs.is-help{max-height:min(72dvh,640px)}
 /* גיליונות "אהבתי" נמוכים: הכפתורים בשורה אחת, כדי שהמחיר של הכרטיס יישאר גלוי מעל הגיליון */
-.sw-bs.is-like1,.sw-bs.is-like3,.sw-bs.is-like6{gap:6px;padding-top:10px}
-.sw-bs.is-like1 .sw-bs-btns,.sw-bs.is-like3 .sw-bs-btns,.sw-bs.is-like6 .sw-bs-btns{flex-direction:row}
-.sw-bs.is-like1 .sw-bs-btns>*,.sw-bs.is-like3 .sw-bs-btns>*,.sw-bs.is-like6 .sw-bs-btns>*{flex:1 1 0;min-width:0}
+.sw-bs.is-like3,.sw-bs.is-like6{gap:6px;padding-top:10px}
+.sw-bs.is-like3 .sw-bs-btns,.sw-bs.is-like6 .sw-bs-btns{flex-direction:row}
+.sw-bs.is-like3 .sw-bs-btns>*,.sw-bs.is-like6 .sw-bs-btns>*{flex:1 1 0;min-width:0}
 @keyframes swBsUp{from{transform:translateY(100%)}to{transform:none}}
 @media (min-width:1024px){.sw-bs{left:50%;right:auto;width:500px;margin-left:-250px}}
 @media (prefers-reduced-motion:reduce){.sw-bs{animation:swFade .2s ease-out both}.sw-bs-dim{animation:none}}
@@ -662,22 +623,18 @@ html body .sw-st-prog p{margin:0;font-weight:700;color:#fff;text-shadow:0 1px 6p
 .sw-bs-art{position:relative;display:flex;justify-content:center;margin-top:4px}
 /* ‏D3 מקום 2 (תומר 29.10 00:52): בגיליונות "אהבתי" גבריאלה בגזירה בקצה השמאלי, הטקסט והכפתורים מימין */
 .sw-bs-fig img{display:block;width:100%;height:100%;max-width:none;border:0;border-radius:0;box-shadow:none;background:none;object-fit:cover;object-position:0 0}
-.sw-bs.is-like1,.sw-bs.is-like3,.sw-bs.is-like6{min-height:196px;align-items:flex-start;text-align:right;padding:14px 20px calc(20px + var(--sw-safe-b)) 116px}
-.sw-bs.is-like1 .sw-bs-grip,.sw-bs.is-like3 .sw-bs-grip,.sw-bs.is-like6 .sw-bs-grip{position:absolute;top:8px;left:50%;margin-left:-22px}
-.sw-bs.is-like1 .sw-bs-art,.sw-bs.is-like3 .sw-bs-art,.sw-bs.is-like6 .sw-bs-art{position:absolute;left:0;bottom:0;margin:0}
+.sw-bs.is-like3,.sw-bs.is-like6{min-height:196px;align-items:flex-start;text-align:right;padding:14px 20px calc(20px + var(--sw-safe-b)) 116px}
+.sw-bs.is-like3 .sw-bs-grip,.sw-bs.is-like6 .sw-bs-grip{position:absolute;top:8px;left:50%;margin-left:-22px}
+.sw-bs.is-like3 .sw-bs-art,.sw-bs.is-like6 .sw-bs-art{position:absolute;left:0;bottom:0;margin:0}
 .sw-bs-fig{position:relative;display:block;width:96px;height:146px;overflow:hidden}
-.sw-bs-art .sw-bs-heart{left:68px;bottom:80px}
-.sw-bs.is-like1 :is(.sw-bs-title,.sw-bs-sub),.sw-bs.is-like3 :is(.sw-bs-title,.sw-bs-sub),.sw-bs.is-like6 :is(.sw-bs-title,.sw-bs-sub){text-align:right}
-.sw-bs.is-like1 .sw-bs-btns,.sw-bs.is-like3 .sw-bs-btns,.sw-bs.is-like6 .sw-bs-btns{align-self:stretch}
+.sw-bs.is-like3 :is(.sw-bs-title,.sw-bs-sub),.sw-bs.is-like6 :is(.sw-bs-title,.sw-bs-sub){text-align:right}
+.sw-bs.is-like3 .sw-bs-btns,.sw-bs.is-like6 .sw-bs-btns{align-self:stretch}
 @media(min-width:1024px){
-  .sw-bs.is-like1,.sw-bs.is-like3,.sw-bs.is-like6{width:404px;min-height:176px}
+  .sw-bs.is-like3,.sw-bs.is-like6{width:404px;min-height:176px}
   .sw-bs-fig{width:88px;height:126px}
-  .sw-bs-art .sw-bs-heart{left:60px;bottom:66px}
 }
-.sw-bs-heart{position:absolute;bottom:-2px;left:calc(50% + 18px);width:24px;height:24px;border-radius:50%;background:#fff;color:var(--fav-green);font-size:14px;line-height:24px;box-shadow:0 2px 6px rgba(13,27,61,.2)}
 .fav-ico{color:var(--fav-green)}
 .sw-bs-svg{width:64px;height:64px}
-.sw-bs-viz{width:168px;height:96px}
 html body .sw-bs-title{margin:4px 0 0;font-family:Heebo,system-ui,sans-serif;font-size:22px;font-weight:800;line-height:1.25;color:var(--sw-title);text-wrap:balance}
 html body .sw-bs-sub{margin:0;max-width:420px;font-size:14.5px;line-height:1.5;color:var(--sw-body)}
 .sw-bs-body{width:100%;max-width:440px}
@@ -1253,7 +1210,6 @@ body[data-view=list] .sw-layout{display:inline-flex}
 @media (max-width:759px){
   body[data-view=deck] .sw-tour{border-radius:0}
   body[data-view=deck] .sw-tour-ctl{bottom:calc(104px + var(--sw-safe-b))}
-  body[data-view=deck] .sw-tour.is-up .sw-tour-ctl{top:calc(66px + var(--sw-safe-t));bottom:auto}
 }
 /* גבריאלה מול המסילה: הלשונית (18px בקצה) בין שבב ה-AI לבין המסילה, ובטלפון נמוך (מתחת ל-700px) המסילה
    בשני פריטים - "מפרט" כפול לכפתור הזהב. הבועה הפתוחה יורדת לשורת העיגולים, משמאל ל-✕ */
