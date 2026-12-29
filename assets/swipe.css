@@ -1177,7 +1177,7 @@ body[data-view=list] .sw-layout{display:inline-flex}
   body[data-view=deck] .sw-act svg{width:27px;height:27px}
   body[data-view=deck] .sw-act-like{background:var(--fav-green);border:1.5px solid rgba(255,255,255,.7)}
   body[data-view=deck] .sw-act-like[aria-pressed="true"]{background:var(--fav-green)}
-  body[data-view=deck] .sw-act-skip{background:rgba(14,42,107,.7);border:1.5px solid rgba(255,255,255,.55);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+  body[data-view=deck] .sw-act-skip{background:#b3261e;border:1.5px solid rgba(255,255,255,.7)}
   body[data-view=deck] .sw-act-undo{width:44px;height:44px;margin-top:7px;background:rgba(14,42,107,.55);border:1px solid rgba(255,255,255,.45)}
   body[data-view=deck] .sw-act-undo svg{width:20px;height:20px}
   body[data-view=deck] .sw-act-undo:disabled{opacity:.45}

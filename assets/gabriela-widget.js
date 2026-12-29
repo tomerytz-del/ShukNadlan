@@ -906,7 +906,7 @@
       return RESULTS_PARAMS.some(function (k) { return q.get(k); });
     }
     /* ב-/swipe שמגיע ממודעה ממומנת הבועית לא קופצת. הבועה עצמה נשארת.
-       הכלל עצמו ב-window.ShukPaidSocial (swipe.js), לא עותק שני. */
+       הכלל עצמו ב-window.ShukPaidSocial (swipe-first.js), לא עותק שני. */
     function paidSwipeLanding() {
       if (!document.body || !document.body.classList.contains('sw-body')) return false;
       return typeof window.ShukPaidSocial === 'function' && window.ShukPaidSocial();

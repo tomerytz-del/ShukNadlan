@@ -1,4 +1,4 @@
-/* תיבת האישור בהחלקה: אחת לכל נכס, ולא מסומנת כשעוברים לנכס הבא.
+/* תיבת האישור בהחלקה: אחת לכל נכס, ולא מסומנת כשעוברים לנכס הבא. וגם: הקשה מחליפה תמונה, והכרטיס הראשון מהשרת (swipe-first).
    אין קריאה לפרודקשן: supabase מזויף, וכל POST לפונקציות נעצר בדפדפן.
 
        node scripts/swipe_lead_consent_test.mjs
@@ -66,6 +66,11 @@ const PROPS = [
 ];
 const AGENTS = [{ id: 'agent-1', display_name: 'דנה כהן', slug: 'dana', phone_e164: '972501112233', photo_url: '' }];
 
+/* מה ש-swipe-first.ts שם בדף: מועמד אחד לכרטיס הראשון */
+const FIRST = [{ id: APT, ph: PROPS[0].images, n: 3, price: '₪1,590,000', area: 'מרכז, עפולה', facts: '4 חד׳', title: 'דירת 4 חדרים',
+  where: 'הנשיא, עפולה', type: 'דירה', deal: 'sale', tag: 'למכירה', at: 0, fresh: false }];
+let first = null;
+
 function serve() {
   return new Promise((resolve) => {
     const server = createServer((req, res) => {
@@ -78,7 +83,10 @@ function serve() {
         return;
       }
       try {
-        const body = readFileSync(file);
+        let body = readFileSync(file);
+        if (first && urlPath === '/swipe.html') {
+          body = String(body).replace('<meta charset="UTF-8">', (m) => m + '<script type="application/json" id="swFirstData">' + JSON.stringify(first) + '</script>');
+        }
         res.writeHead(200);
         res.end(body);
       } catch (e) {
@@ -101,7 +109,8 @@ const server = await serve();
 const base = 'http://127.0.0.1:' + server.address().port;
 const leads = [];
 const browser = await chromium.launch({ args: ['--no-proxy-server'] });
-try {
+/* ‏hold: רשימת הנכסים לא מגיעה עד window.__release() */
+async function open(hold) {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
     deviceScaleFactor: 2,
@@ -112,6 +121,7 @@ try {
   await context.addInitScript({ content: `(() => {
     const PROPS = ${JSON.stringify(PROPS)};
     const AGENTS = ${JSON.stringify(AGENTS)};
+    const ready = ${hold ? 'new Promise((ok) => { window.__release = ok; })' : 'Promise.resolve()'};
     function qb(table) {
       const self = {
         select() { return self; }, eq() { return self; }, order() { return self; },
@@ -119,7 +129,7 @@ try {
         maybeSingle() { return Promise.resolve({ data: { description: 'תיאור', marketing_description: null }, error: null }); },
         then(ok, err) {
           const data = table === 'properties' ? PROPS : table === 'agency_members_public' ? AGENTS : [];
-          return Promise.resolve({ data: data, error: null }).then(ok, err);
+          return (table === 'properties' ? ready : Promise.resolve()).then(() => ({ data: data, error: null })).then(ok, err);
         }
       };
       return self;
@@ -152,16 +162,77 @@ try {
     }
     await route.continue();
   });
+  return { page, errors };
+}
+const showsIn = (page, box, n) => page.waitForFunction(([b, x]) => {
+  const i = document.querySelector(b + ' img.sw-cimg');
+  return i && i.complete && i.currentSrc.includes('-' + x + '.jpg');
+}, [box, n], { timeout: 5000 });
+
+try {
+  /* הכרטיס מהשרת: מצויר ומגיב לפני שרשימת הנכסים הגיעה, והכרטיס המלא ממשיך מאותה תמונה ובאותו צומת */
+  first = FIRST;
+  for (const early of ['photo', 'like', 'details', 'drag']) {
+    const { page, errors } = await open(true);
+    await page.goto(base + '/swipe', { waitUntil: 'domcontentloaded' });
+    await showsIn(page, '.sw-top-card', 1);
+    assert.equal(await page.locator('#swTopCard').count(), 0, 'הרשימה עוד לא הגיעה');
+    const b = await page.locator('.sw-top-card .sw-card').boundingBox();
+    await page.touchscreen.tap(b.x + b.width * 0.2, b.y + 300);
+    await showsIn(page, '.sw-top-card', 2);
+    if (early === 'like') await page.locator('#swLike').click();
+    if (early === 'details') await page.locator('.sw-top-card .sw-cmain').click();
+    if (early === 'drag') {
+      await page.mouse.move(b.x + 250, b.y + 300);
+      await page.mouse.down();
+      await page.mouse.move(b.x + 100, b.y + 300, { steps: 4 });
+      await page.mouse.up();
+    }
+    await page.evaluate(() => { window.__img = document.querySelector('.sw-top-card img.sw-cimg'); window.__release(); });
+    await page.waitForSelector('#swTopCard .sw-card');
+    const top = () => page.locator('#swTopCard .sw-ctitle').evaluate((el) => el.textContent.trim());
+    if (early === 'photo') {
+      assert.equal(await page.evaluate(() => window.__img === document.querySelector('#swTopCard img.sw-cimg')), true, 'אותו צומת תמונה');
+      await showsIn(page, '#swTopCard', 2);
+      await page.touchscreen.tap(b.x + b.width * 0.2, b.y + 300);
+      await showsIn(page, '#swTopCard', 3);
+    } else if (early === 'details') {
+      await page.waitForSelector('#swBanner');
+    } else {
+      await page.waitForFunction(() => document.querySelector('#swTopCard .sw-ctitle')?.textContent.trim() === 'בית פרטי', null, { timeout: 5000 });
+      assert.equal(await page.locator('#swLikesN').textContent(), early === 'like' ? '1' : '0');
+    }
+    if (early === 'photo') assert.equal(await top(), 'דירת 4 חדרים');
+    assert.deepEqual(errors, []);
+    await page.context().close();
+  }
+  /* נכס שכבר נראה, או שירד מהאתר בזמן שהדף במטמון */
+  {
+    const { page } = await open(true);
+    await page.addInitScript((id) => localStorage.setItem('sk_swipe_seen_v1', JSON.stringify({ v: 1, last: Date.now(), items: { [id]: [Date.now(), 'v', 0, ''] } })), APT);
+    await page.goto(base + '/swipe', { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator('.sw-top-card').count(), 0, 'מה שנראה לא מוצג שוב ראשון');
+    await page.context().close();
+  }
+  {
+    first = [Object.assign({}, FIRST[0], { id: 'gone', title: 'נכס שירד' })];
+    const { page } = await open(false);
+    await page.goto(base + '/swipe', { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#swTopCard .sw-card');
+    assert.notEqual(await page.locator('#swTopCard .sw-ctitle').textContent(), 'נכס שירד');
+    await page.context().close();
+  }
+  first = null;
+
+  const { page, errors } = await open(false);
   await page.goto(base + '/swipe?utm_medium=paid&utm_source=facebook', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#swTopCard .sw-card', { timeout: 15000 });
   assert.equal(await page.evaluate(() => window.ShukPaidSocial()), true);
 
   /* הקשה מחליפה את התמונה שמוצגת בפועל (currentSrc), ולא רק את המונה: srcset שנשאר מהתמונה
      הראשונה גבר על src, והנכס הראשון נשאר קפוא */
-  const shows = (n) => page.waitForFunction((x) => {
-    const i = document.querySelector('#swTopCard img.sw-cimg');
-    return i && i.complete && i.currentSrc.includes('-' + x + '.jpg');
-  }, n, { timeout: 5000 });
+  const shows = (n) => showsIn(page, '#swTopCard', n);
   const card0 = await page.locator('#swTopCard .sw-card').boundingBox();
   await shows(1);
   for (const [x, n] of [[0.2, 2], [0.2, 3], [0.8, 2], [0.8, 1]]) {

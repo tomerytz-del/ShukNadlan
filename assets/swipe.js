@@ -10,15 +10,6 @@
    ============================================================ */
 (function () {
   'use strict';
-  /* נחיתה ממודעה ממומנת. עותק אחד: גבריאלה קוראת ל-window.ShukPaidSocial
-     (הבועית), וההחלקה לסינון. בלי סקריפט חדש ובלי שינוי סדר הטעינה. */
-  window.ShukPaidSocial = function () {
-    var q;
-    try { q = new URLSearchParams(location.search); } catch (e) { return false; }
-    var medium = (q.get('utm_medium') || '').toLowerCase();
-    var source = (q.get('utm_source') || '').toLowerCase();
-    return medium === 'paid' || source === 'facebook' || source === 'instagram' || source === 'fb' || source === 'ig' || q.has('fbclid');
-  };
   var H = document.documentElement;
   if (!H.classList.contains('beta-hero')) return;
 
@@ -1761,8 +1752,18 @@
     for (var i = 0; i < k; i++) out = out.concat(W.slice(head + 7 * i, head + 7 * i + 7), [N[i]]);
     return out;
   }
-  function buildDeck() {
-    var props = deckProps();
+  /* ‏first: מה ש-swipe-first.js כבר מציג (רק בבנייה הראשונה). אם הנכס עדיין בחפיסה של הסינון הזה
+     הוא נשאר ראשון, מאותה תמונה; אם לא (ירד, או סינון אחר) - החפיסה הרגילה מחליפה אותו */
+  function adoptFirst(first, props) {
+    var p = first && !pidWant && props.filter(function (x) { return String(x.id) === first.id; })[0];
+    if (!p) return false;
+    pidWant = first.id;
+    // אותו רוחב שכבר התבקש - אחרת warm היה מוריד את אותה תמונה פעם שנייה
+    first.urls.forEach(function (u) { var z = first.size[u]; SRCW.set(u, heroW()); if (z) noteRatio(u, z[0], z[1], true); });
+    return true;
+  }
+  function buildDeck(first) {
+    var props = deckProps(), adopted = adoptFirst(first, props);
     /* ‏R8: מי שכבר ראה נכסים - קודם חדשים, ירידות מחיר ומה שעוד לא נראה; אחריהם כרטיס "ראיתם
        את כל הנכסים בסינון הזה", ורק ממנו מה שכבר נראה (הישן קודם). ביקור ראשון - כמו היום */
     var part = seenCount() ? seenSplit(props) : null, npAgain = [];
@@ -1791,7 +1792,7 @@
     var out = [], used = {}, pos = 1, sinceNon = Infinity, sinceSpon = Infinity, due = [], boostDue = false, lastBoost = false, propN = 0;
     var placed = {};
     var ssOf = function (p) { var s_ = part && part.state.get(p.id); return s_ === 'new' || s_ === 'drop' ? s_ : part ? (s_ === 'seen' ? 'seen' : 'unseen') : ''; };
-    if (pinned) { out.push({ slot: 'property', p: pinned, ss: ssOf(pinned), pos: pos++ }); propN++; sinceNon = 1; }
+    if (pinned) { out.push({ slot: 'property', p: pinned, ss: ssOf(pinned), pos: pos++, photo: adopted ? first.at : 0 }); propN++; sinceNon = 1; }
     while (rest.length || fairQ.length) {
       slotsAt(pos, longDeck).forEach(function (k) { due.push({ kind: k, until: pos + SEQ_CONFIG.deferMax }); });
       due = due.filter(function (d) { return d.until >= pos; });
@@ -1848,7 +1849,7 @@
     if (DEBUG) { npAssert(out); seqAssert(out); }
     deck = out; idx = 0; history_ = [];
     $('swSortN').textContent = countLabel(shownCount());
-    renderDeck();
+    renderDeck(false, adopted ? first.img : null);
     syncResetSeen();
     // הרשימה מצוירת רק כשהיא מוצגת (‏setView מצייר בכניסה אליה): ציור נסתר הוריד עשרות תמונות קטנות
     if (view === 'list') renderList();
@@ -2496,7 +2497,16 @@
   /* ‏P0-2: אחרי החלטה הכרטיס התחתון **עולה** למעלה, עם התמונה שכבר הותאמה ונטענה, ורק כרטיס
      תחתון חדש נבנה. בנייה מחדש של שניהם זרקה את ההתאמה והתחילה את הכרטיס העליון בלי ‏data-fit.
      ‏promote רק מ-decide; ביטול, סינון וכל השאר בונים מחדש כמו קודם */
-  function renderDeck(promote) {
+  /* הכרטיס מהשרת (‏swipe-first.js) מוחלף בכרטיס המלא, אבל תג התמונה נשאר אותו צומת: תמונה שכבר
+     צוירה לא נעלמת לרגע, ותמונה שבדרך לא מתחילה מחדש. מאפיין זהה לא נכתב שוב - כתיבה ל-src או
+     ל-srcset מריצה את הטעינה מההתחלה */
+  function keepImg(old, top) {
+    var im = top && top.querySelector('img.sw-cimg');
+    if (!old || !im || old.getAttribute('src') !== im.getAttribute('src')) return;
+    Array.prototype.forEach.call(im.attributes, function (a) { if (old.getAttribute(a.name) !== a.value) old.setAttribute(a.name, a.value); });
+    im.replaceWith(old);
+  }
+  function renderDeck(promote, firstImgEl) {
     var box = $('swDeck');
     var c = cur();
     if (!c) { box.innerHTML = ''; return; }
@@ -2530,6 +2540,7 @@
       under = box.querySelector('.sw-under');
       if (under) under._c = next;
       top = $('swTopCard');
+      keepImg(firstImgEl, top);
     }
     box.querySelectorAll('img.sw-cimg').forEach(function (im) {
       watchFit(im);
@@ -4874,7 +4885,8 @@
   if (params.get('fair') === '1') filter.fair = true;
   renderLikes();
   document.body.dataset.view = 'deck';
-  $('swDeck').innerHTML = '<div class="sw-loading" role="status">טוענים נכסים…</div>';
+  // הכרטיס מהשרת (‏swipe-first.js) כבר מוצג - ההודעה הייתה מוחקת אותו
+  if (!$('swDeck').firstElementChild) $('swDeck').innerHTML = '<div class="sw-loading" role="status">טוענים נכסים…</div>';
   function start() {
     load().then(function (rows) { return extReady.then(function () { initExt(rows); return rows; }); }).then(function (rows) {
       all = rows;
@@ -4882,9 +4894,13 @@
          מיד, ומי שרוצה מסנן/ת דרך כפתור הסינון. ההדרכה, שעד עכשיו התחילה אחרי
          "התחילו להחליק" בגיליון, מתחילה כאן בכניסה נקייה (בלי סינון בכתובת ובלי
          "אחורה" מדף נכס). */
-      buildDeck();
+      var first = window.SwipeFirst ? SwipeFirst.take() : null;
+      buildDeck(first);
       if (!urlHasFilter && !cameBack() && view === 'deck') maybeTour();
       maybeResume();
+      /* לחיצה שנעשתה על הכרטיס מהשרת לפני שהגענו לכאן - רק אם הוא עדיין הכרטיס העליון */
+      var asked = first && first.asked && cur() && cur().p && String(cur().p.id) === first.id;
+      if (asked) { var askedBtn = first.asked === '[data-up]' ? $('swTopCard').querySelector(first.asked) : document.querySelector(first.asked); if (askedBtn) askedBtn.click(); }
       var v0 = params.get('view');
       var hs = history.state;
       if (v0 === 'likes' && hs && hs.swView === 'likes') likesResume = hs.from === 'map' || hs.from === 'list' ? hs.from : 'deck';
