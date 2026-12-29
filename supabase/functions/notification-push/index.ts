@@ -170,6 +170,8 @@ const ACC_BY_TYPE: Record<string, string> = {
   // מייל שהועבר ולא טופל. הרשימה, לא לקוח/ה אחד/ת.
   email_intake: "accClients",
   lead_entered: "accLeads",
+  // מכשיר חדש הופעל לכניסה בטביעת אצבע (20280703090000)
+  passkey_added: "accSecurity",
   platform_signup: "accSubscriptions",
   // ‏פריט בתיבת המשימות של מנהל/ת הפלטפורמה שחרג מזמן היעד (docs/admin-inbox.md)
   admin_overdue: "accAdminInbox",
