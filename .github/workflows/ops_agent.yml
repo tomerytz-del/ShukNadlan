@@ -112,10 +112,13 @@ jobs:
           # כדי שערך זדוני בשדה הטקסט לא יורץ כשל shell
           DRY_RUN: ${{ inputs.dry_run }}
           ONLY: ${{ inputs.only }}
+          EVENT: ${{ github.event_name }}
         run: |
           ARGS=""
           if [ "$DRY_RUN" = "true" ]; then ARGS="--dry-run"; fi
           if [ -n "$ONLY" ]; then ARGS="$ARGS --only $ONLY"; fi
+          # ‏ה-schedule הוא גיבוי: מדלג כשהמחזור כבר נסרק (ops_agent/backup.py)
+          if [ "$EVENT" = "schedule" ]; then ARGS="$ARGS --backup"; fi
           python ops_scan.py $ARGS
 
       # ‏Issue רק על ממצא חמור. הדשבורד הוא הערוץ הרגיל, והתראה על כל

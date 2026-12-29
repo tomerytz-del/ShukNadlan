@@ -25,7 +25,9 @@ import os
 import sys
 from pathlib import Path
 
+from ops_agent.backup import already_scanned
 from ops_agent.config import Settings
+from ops_agent.db import Scanner
 from ops_agent.models import SEVERITIES
 from ops_agent.run import scan
 from ops_agent.store import FindingStore
@@ -47,6 +49,8 @@ def main() -> int:
                         help="לסרוק ולהדפיס בלי לכתוב ל-ops_findings")
     parser.add_argument("--only", default="",
                         help="רשימת probes מופרדת בפסיקים")
+    parser.add_argument("--backup", action="store_true",
+                        help="הרצת גיבוי: לדלג אם המחזור הנוכחי כבר נסרק")
     parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args()
 
@@ -65,6 +69,12 @@ def main() -> int:
               "supabase_migrations.yml. פירוט: docs/supabase-migrations.md",
               file=sys.stderr)
         return 1
+
+    if args.backup and _backup_not_needed(settings):
+        # בלי GITHUB_OUTPUT: צעדי ה-Issue ב-workflow מדלגים כשאין פלט.
+        _emit("### סריקה תפעולית\n\nהגיבוי דילג: המחזור הנוכחי כבר נסרק. "
+              "‏docs/ops-agent.md")
+        return 0
 
     results, findings = scan(settings, ROOT)
 
@@ -93,6 +103,19 @@ def main() -> int:
     # מדווחת כאזהרה ואינה מפילה — אחרת תקלת רשת חולפת הייתה מסתירה את
     # כל שאר הממצאים.
     return 1 if results and len(failed) == len(results) else 0
+
+
+def _backup_not_needed(settings) -> bool:
+    """בכל כשל של הבדיקה עצמה - סורקים. גיבוי שמדלג בטעות אינו גיבוי."""
+    db = Scanner(settings.db_url, settings.statement_timeout_ms)
+    try:
+        db.connect()
+        return already_scanned(db)
+    except Exception as err:  # noqa: BLE001
+        print("::warning::לא ניתן לבדוק מתי רצה הסריקה הקודמת: %s" % err)
+        return False
+    finally:
+        db.close()
 
 
 def _write_outputs(counts, findings, results=()) -> None:
@@ -162,7 +185,10 @@ def _write_summary(results, findings, counts, summary, failed) -> None:
     lines.append("הרשימה המלאה יושבת בדשבורד **בריאות וביצועים** "
                  "ב-CRM של מנהל/ת הפלטפורמה.")
 
-    text = "\n".join(lines)
+    _emit("\n".join(lines))
+
+
+def _emit(text: str) -> None:
     print(text)
     path = os.environ.get("GITHUB_STEP_SUMMARY")
     if path:
