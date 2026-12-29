@@ -1379,6 +1379,7 @@
   function resetScroll(el) { if (el) { el.scrollTop = 0; el.scrollLeft = 0; } }
   function resetDialogScroll(el) { el.querySelectorAll('.sw-dscroll, .sw-fbody').forEach(resetScroll); }
   function openDialog(el) {
+    if ($('swToast').querySelector('.sw-toast-act')) $('swToast').hidden = true;   // "למועדפים" מעל גיליון היה מחליף תצוגה מאחוריו
     resetDialogScroll(el);
     // ושוב אחרי שהתמונות התחילו להיטען - נגד עיגון גלילה
     requestAnimationFrame(function () { resetDialogScroll(el); });
@@ -3207,6 +3208,13 @@
   }
   /* ‏opts.msg - הודעה מוכנה ("אשמח לתאם ביקור בנכס"), ‏opts.form - הטופס פתוח. אף פעם לא שליחה */
   var SHARE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>';
+  function addStudioTabs(p) {
+    $('swSheetBody').insertAdjacentHTML('afterbegin', '<div class="sw-tabs" role="tablist" aria-label="פרטי הנכס והדמיה">' +
+      '<button type="button" role="tab" id="swTabBtnInfo" data-tab="info" aria-controls="swTabInfo" aria-selected="true">פרטים</button>' +
+      '<button type="button" role="tab" id="swTabBtnViz" data-tab="viz" aria-controls="swTabViz" aria-selected="false" tabindex="-1">' + (isComm(p) ? '✨ העסק שלכם כאן' : '✨ הדמיה') + '</button></div>');
+    $('swTabInfo').setAttribute('role', 'tabpanel'); $('swTabInfo').setAttribute('aria-labelledby', 'swTabBtnInfo');
+    $('swSheetBody').insertAdjacentHTML('beforeend', '<div id="swTabViz" class="sw-studio" role="tabpanel" aria-labelledby="swTabBtnViz" hidden></div>');
+  }
   function openSheetFor(c, opts) {
     opts = opts || {};
     if (!c || (c.slot !== 'property' && !(c.sponsor && (c.slot === 'spon_agency' || c.sponsor.mortgage)))) return;
@@ -3222,15 +3230,14 @@
     sheetCard.label = label;
     measureActions();
     var studio = studioOk(c);
-    $('swSheetBody').innerHTML = (studio ? '<div class="sw-tabs" role="tablist" aria-label="פרטי הנכס והדמיה">' +
-        '<button type="button" role="tab" id="swTabBtnInfo" data-tab="info" aria-controls="swTabInfo" aria-selected="true">פרטים</button>' +
-        '<button type="button" role="tab" id="swTabBtnViz" data-tab="viz" aria-controls="swTabViz" aria-selected="false" tabindex="-1">' + (c.p && isComm(c.p) ? '✨ העסק שלכם כאן' : '✨ הדמיה') + '</button></div>' : '') +
-      '<div id="swTabInfo"' + (studio ? ' role="tabpanel" aria-labelledby="swTabBtnInfo"' : '') + '>' + (c.p ? propInfoHtml(c.p, fairLive(c.p) ? '<div class="sw-fairband"><p>' + esc(FAIR_NAME + ' · ' + NO_FEE + ' לקונה ' + OpenHouse.rangeLabel(c.p)) + '</p>' + (fairFormLine(c.p) ? '<p class="sw-fairform">' + esc(fairFormLine(c.p)) + '</p>' : '') + '<a href="/open-house">מה זה היריד? ←</a></div>' : '') : '') +
+    $('swSheetBody').innerHTML = '<div id="swTabInfo">' + (c.p ? propInfoHtml(c.p, fairLive(c.p) ? '<div class="sw-fairband"><p>' + esc(FAIR_NAME + ' · ' + NO_FEE + ' לקונה ' + OpenHouse.rangeLabel(c.p)) + '</p>' + (fairFormLine(c.p) ? '<p class="sw-fairform">' + esc(fairFormLine(c.p)) + '</p>' : '') + '<a href="/open-house">מה זה היריד? ←</a></div>' : '') : '') +
         '<div class="sw-contact">' + bannerHtml(adv, label) + formHtml(c, opts.msg, opts.fullMsg) + '</div>' +
         (c.p ? '<div class="sw-sh-share"><button type="button" class="sw-white sw-wide" data-share-prop>' + SHARE_SVG + 'שיתוף הנכס</button></div>' : '') +
         // ‏P1-P: מספר המודעה בתחתית הפרטים
-        (c.p && c.p.listing_number ? '<p class="sw-listing-no">מודעה #' + esc(String(c.p.listing_number)) + '</p>' : '') + '</div>' +
-      (studio ? '<div id="swTabViz" class="sw-studio" role="tabpanel" aria-labelledby="swTabBtnViz" hidden></div>' : '');
+        (c.p && c.p.listing_number ? '<p class="sw-listing-no">מודעה #' + esc(String(c.p.listing_number)) + '</p>' : '') + '</div>';
+    if (studio) addStudioTabs(c.p);
+    // הזכאות עוד לא ידועה (הגיליון נפתח מיד כשהכרטיס עלה): הלשונית מצטרפת כשהתשובה מגיעה
+    else if (c.p) vizEligible(c.p).then(function () { if (sheetCard === c && !$('swSheet').hidden && !$('swTabViz') && studioOk(c)) addStudioTabs(c.p); });
     $('swCtaBar').hidden = false;
     sheetPhone = bindContact($('swSheetWa'), $('swSheetCall'), c.p, c.p ? adv : null);
     $('swCtaBar').classList.toggle('has-phone', !!sheetPhone);
@@ -3763,13 +3770,14 @@
   $('swCta').addEventListener('click', function () {
     if (sent) return;
     var v = validLead();
+    var wasOpen = formOpen;
     if (!formOpen) toggleForm(true);
     var miss = !v.name ? 'swLName' : !v.phone ? 'swLPhone' : !v.consent ? 'swLConsent' : null;
     if (miss) {
       var el = miss === 'swLConsent' ? (leadConsentInput() || $(miss)) : $(miss);
       el.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
       el.focus({ preventScroll: true });
-      if (formOpen && document.activeElement === el && (miss !== 'swLName' || $('swLName').value)) {
+      if (wasOpen) {   // בלחיצה שפותחת את הטופס עוד אין מה לתקן
         $('swLErr').textContent = miss === 'swLPhone' ? 'נא להזין מספר טלפון תקין' : miss === 'swLConsent' ? 'צריך לסמן את האישור כדי לשלוח' : 'נא להזין שם';
       }
       return;
