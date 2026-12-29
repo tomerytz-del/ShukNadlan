@@ -18,7 +18,7 @@
 
   const SUPABASE_URL = 'https://obookujgolazrwycsiyn.supabase.co';
   const SUPABASE_ANON_KEY = 'sb_publishable_oq0dgmwKy83K7sDO3hoDMA_VpSnR5Fx';
-  const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+  const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, window.ShukPasskey ? ShukPasskey.clientOptions : undefined) : null;
 
   // הקישור שבמייל האימות (professional-account → inviteUserByEmail) נוחת כאן עם type=invite ב-hash. ה-hash נמחק
   // בעת יצירת ההפעלה, ולכן הדגל נקרא כאן, לפני הכול. מי שנוחת/ת מקישור כזה עוד בלי סיסמה, והטופס שלה גובר על boot.
@@ -82,6 +82,10 @@
   /* ---------- כניסה ---------- */
   function showLogin() {
     show('loginCard', true); show('recoverCard', false); show('app', false); show('agentCard', false);
+    if (window.ShukPasskey) ShukPasskey.mountLogin({
+      sb, google: el('googleLoginBtn'), divider: document.querySelector('#loginCard .auth-or'),
+      message: (text) => setMsg('lgMsg', text, 'err'), onSession: () => boot(),
+    });
   }
 
   el('loginForm').addEventListener('submit', async (e) => {
@@ -730,6 +734,7 @@
   // renderAll: התצוגה והמדף, לפי החשבון הטעון. refresh (אחרי כל פעולה) ו-boot (אחרי בדיקות הכניסה) משתמשים בה
   async function renderAll() {
     renderAccount();
+    if (window.ShukPasskey) ShukPasskey.mountManage({ sb, host: el('passkeyCard'), titleTag: 'h2' });
     if (shelfCopy() && account.shelf_enabled) {
       await Promise.all([loadShelf(), loadBought()]);
     }

@@ -1,7 +1,7 @@
 // תקציר התראות: חלונות, הפחתה, והחזרה. בלי מסד ובלי וואטסאפ.
 //   node --experimental-strip-types scripts/gabriela_notif_digest_test.ts
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import {
   applyLessGate,
   digestWindowOpen,
@@ -131,10 +131,12 @@ check("דגל דלוק: סוג רגיל נשמר שבוע ולא נעלם אחר
   digestOn: true, priority: false, kept: false,
 }) === 24 * 7);
 
-const keptFn = sql.slice(
-  sql.indexOf("function public.notification_push_less_kept_types"),
-  sql.indexOf("comment on function public.notification_push_less_kept_types"),
-);
+// ההגדרה האחרונה, כי מיגרציה מאוחרת מוסיפה סוג לרשימה
+const migDir = new URL("../supabase/migrations/", import.meta.url);
+const keptFn = readdirSync(migDir).filter((f) => f.endsWith(".sql")).sort()
+  .map((f) => readFileSync(new URL(f, migDir), "utf8")
+    .match(/create or replace function public\.notification_push_less_kept_types\(\)[\s\S]*?\$\$;/)?.[0])
+  .filter(Boolean).pop() ?? "";
 const keptList = [...keptFn.matchAll(/'([a-z0-9_]+)'/g)].map((m) => m[1]);
 check("רשימת ההגנה ב-SQL זהה", keptList.join(",") === LESS_KEPT_TYPES.join(","), keptList);
 const keptPred = sql.slice(

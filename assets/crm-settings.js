@@ -580,6 +580,7 @@ const NOTIF_CADENCE_EXCLUDED = new Set([
   'deal_sync_summary', 'deal_data_gap', 'review_alert', 'lead_unrouted',
   'access_review', 'admin_overdue', 'market_nudge', 'budget_alert',
   'improvement_suggestion', 'email_intake', 'lead_entered', 'share_digest',
+  'passkey_added',
 ]);
 const NOTIF_CADENCE_TYPE_GROUP = {
   new_lead: 'new_leads',
@@ -831,6 +832,7 @@ const NOTIF_LESS_KEPT = new Set([
   'security_alert',
   'budget_alert',
   'ops_alert',
+  'passkey_added',
 ]);
 
 function notifTypeTitle(type){
