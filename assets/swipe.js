@@ -462,7 +462,6 @@
   var VIZ_ORDER = ['living_room', 'interior_main', 'kitchen', 'exterior'];
   var LAND_RE = /מגרש|קרקע|נחל|משק|חקלא/;   // זהה ל-isLandType ב-_shared/visualization.ts
   function isLand(p) { return LAND_RE.test((p && p.property_type) || ''); }
-  function vizOf(p) { return (p && vizMap.get(p.id)) || null; }
   /* ---------- רילס (סבב 5 §2): ‏video_url של הנכס, שקופית ראשונה, מושתק עם הצעה להפעיל קול ---------- */
   function hasReel(p) { return !!(p && typeof p.video_url === 'string' && /^https:\/\//i.test(p.video_url.trim())); }
   function slides(p) {
@@ -536,10 +535,9 @@
         return list[i];
       },
         function (r) { reason = r || 'load_error'; return tryAt(i + 1); });
-    })(0).then(function (v) { vizPair.set(p.id, v); }, function (r) {
+    })(0).then(function (v) { vizPair.set(p.id, v); return v; }, function (r) {
       vizPair.set(p.id, null);
       shukTrack('viz_ba_fallback', { property_id: p.id, reason: String(r || 'load_error') });
-      return vizEligible(p);   // אין זוג שנטען - רק הלשונית שבגיליון, אם הנכס זכאי
     });
     vizPrepP.set(p.id, pr);
     return pr;
@@ -566,8 +564,9 @@
     for (var i = idx; i < Math.min(deck.length, idx + 2); i++) {
       (function (c) {
         if (!c || c.slot !== 'property' || !photos(c.p).length) return;
-        var pr = vizMap.has(c.p.id) ? vizPrep(c.p) : vizEligible(c.p);
-        pr.then(function () { if (cur() === c && $('swTopCard')) syncSlide($('swTopCard'), c); });
+        if (vizMap.has(c.p.id)) vizPrep(c.p).then(function (v) { if (v && cur() === c && $('swTopCard')) syncSlide($('swTopCard'), c); });
+        // הזכאות נחוצה רק ללשונית שבגיליון: נשאלת על כרטיס שמתעכבים עליו, לא על כל דילוג
+        else if (c === cur()) setTimeout(function () { if (cur() === c) vizEligible(c.p); }, 700);
       })(deck[i]);
     }
   }
@@ -2056,7 +2055,7 @@
       return '<span' + (cl ? ' class="' + cl + '"' : '') + '></span>';
     }).join('');
   }
-  /* השכבה שמעל התמונה בשקופית המיוחדת: לפני/אחרי (התמונה עצמה היא ה"אחרי"), או ההזמנה */
+  /* השכבה שמעל התמונה בשקופית המיוחדת: לפני/אחרי (התמונה עצמה היא ה"אחרי") */
   var reelSound = false;   // אחרי הפעלת קול פעם אחת - הרילסים הבאים בביקור מתחילים עם קול (אם הדפדפן מרשה)
   function reelLayer(p) {
     var poster = slideBase(p, '#reel'), dk = deckSize(), known = VRATIO.get(reelUrl(p)), rf = reelFit(known || reelGuess(poster), dk.w, dk.h);
@@ -2629,11 +2628,6 @@
       el.removeAttribute('data-fair-page');
     }
   }
-  function fairSheetAttr(channel) {
-    var c = cur(), p = c && c.p;
-    if (!p || !fairLive(p) || !p.id) return '';
-    return ' data-fair-contact="' + channel + '" data-fair-property="' + esc(p.id) + '" data-fair-page="swipe"';
-  }
   function syncRail(c, adv, phone) {
     var rail = $('swRail');
     rail.hidden = !(c && c.slot === 'property');
@@ -2704,10 +2698,10 @@
   var decidedAt = -1e9, DECIDE_GAP = { swipe: 120, btn: 220, key: 220 }, nudgeT = 0;
   /* הכרטיס שהוחלט עליו עף כשכבה מנותקת מעל החפיסה, והכרטיס הבא כבר פעיל מתחתיו. ‏animate ולא
      מחלקה: הגרירה כותבת transform מוטבע, והוא גבר על ‎.fly-*‎ - הכרטיס דהה במקום שבו האצבע עזבה */
-  function flyOut(top, dir, btn) {
+  function flyOut(top, dir, btn, w) {
     var card = top && top.querySelector('.sw-card');
     if (!card || reduceMotion || !card.animate) return;
-    var from = card.style.transform || 'none', w = $('swDeck').offsetWidth || 390, s = dir === 'like' ? 1 : -1, ms = btn ? 380 : 240;
+    var from = card.style.transform || 'none', s = dir === 'like' ? 1 : -1, ms = btn ? 380 : 240;
     top.removeAttribute('id');
     top.className = 'sw-top-card sw-fly';
     top.setAttribute('aria-hidden', 'true');
@@ -2728,7 +2722,7 @@
     }
     setTimeout(function () { top.remove(); }, ms);
   }
-  var EASE_OUT = 'cubic-bezier(.2,.8,.3,1)';
+  var EASE_OUT = 'cubic-bezier(.23,1,.32,1)';   // ‏--ease-out ב-design-system.css
   /* הכרטיס שעלה: מתיישב במקום, והמחיר והפרטים עולים בזה אחר זה. על העטיפה ולא על הכרטיס - גרירה
      כותבת transform על הכרטיס, ואנימציה עליו הייתה גוברת על האצבע */
   function settleIn() {
@@ -2758,12 +2752,12 @@
   }
   /* מעבר לכרטיס הבא מיד, והישן עף מעליו */
   function advance(dir, promote, btn) {
-    var top = $('swTopCard');
+    var top = $('swTopCard'), w = $('swDeck').offsetWidth || 390;   // נמדד לפני הבנייה מחדש
     decidedAt = performance.now();
     idx = Math.min(idx + 1, deck.length - 1);
     renderDeck(promote);
     settleIn();
-    flyOut(top, dir, btn);
+    flyOut(top, dir, btn, w);
   }
   var gestured = false;
   function noteGesture() {
@@ -3177,7 +3171,7 @@
     // נתון חסר לא מוצג (היה "-")
     var tiles = [['חדרים', rooms(p)], ['שטח', p.size_sqm ? p.size_sqm + ' מ״ר' : ''], ['קומה', p.floor != null ? p.floor : ''], ['סוג', p.property_type]].filter(function (t) { return t[1] || t[1] === 0; });
     var feats = Array.isArray(p.features) ? p.features : [];
-    var FEAT = { elevator: 'מעלית', parking: 'חניה', balcony: 'מרפסת', sun_balcony: 'מרפסת שמש', mamad: 'ממ״ד', storage: 'מחסן', ac: 'מיזוג', furnished: 'מרוהטת', accessible: 'נגישות', ev_charger: 'עמדת טעינה', exclusive: 'בלעדיות', renovated: 'משופצת', renovated_feature: 'משופצת' };
+    var FEAT = { elevator: 'מעלית', parking: 'חניה', balcony: 'מרפסת', sun_balcony: 'מרפסת שמש', mamad: 'ממ״ד', storage: 'מחסן', ac: 'מיזוג', furnished: 'מרוהטת', accessible: 'נגישות', ev_charger: 'עמדת טעינה', bars: 'סורגים', mamak: 'ממ״ק', building_shelter: 'מקלט בבניין', high_ceiling: 'תקרה גבוהה', kitchenette: 'מטבחון', meeting_room: 'חדר ישיבות', loading_ramp: 'רמפת העמסה', alarm: 'אזעקה', cameras: 'מצלמות', cold_room: 'חדר קירור', exclusive: 'בלעדיות', renovated: 'משופצת', renovated_feature: 'משופצת' };
     var tags = feats.map(function (f) { return FEAT[f]; }).filter(function (f, i, a) { return f && a.indexOf(f) === i; });
     var gm = p.lat && p.lng ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(p.lat + ',' + p.lng) : '';
     return '<div class="sw-dhead"><p class="sw-dprice">' + esc(fmtPrice(p)) + '</p><h2 class="sw-dtitle" id="swSheetTitle">' + esc(title(p)) + '</h2>' +
@@ -3249,7 +3243,6 @@
     // בלוק המחיר של הכרטיס מוסתר כל עוד הגיליון פתוח - אחרת הוא מציץ מעל הגיליון (תומר 6.11)
     document.body.classList.add('sw-sheet-open');
     openDialog($('swSheet'));
-    if (opts.form) setTimeout(scrollLeadIntoView, 70);
     // ‏own אחרי הפוקוס של openDialog (30ms על הכותרת), אחרת הכותרת לוקחת את הפוקוס מהשדה
     if (studio && opts.tab === 'viz') { setTab('viz', opts.from); if (opts.own) setTimeout(studioOwn, 80); }
     try { history.pushState({ swSheet: 1 }, ''); sheetPushed = true; } catch (e) { sheetPushed = false; }
@@ -3714,13 +3707,6 @@
       if (err && err.parentNode === f) f.insertBefore(box, err); else f.appendChild(box);
     }
   }
-  function scrollLeadIntoView() {
-    var sc = $('swSheetBody'), n = $('swLName');
-    if (!sc || !n) return;
-    var label = n.closest ? (n.closest('.sw-field') || n) : n;
-    var top = label.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - 8;
-    sc.scrollTop = Math.max(0, top);
-  }
   function toggleForm(open) {
     formOpen = open === undefined ? !formOpen : open;
     var f = $('leadForm'), b = $('swBanner');
@@ -4118,11 +4104,13 @@
       onClose: function () { shukTrack('seller_sheet_close', { sent: sellerSent ? 1 : 0 }); } },
     // ‏Variant C: "יצירת קשר" במסילה, כשיש מספר - וואטסאפ או חיוג
     contact: { art: '', title: 'איך נוח לכם?', sub: '', btns: [], body: function () {
-      var c = cur(), pid = c && c.p && c.p.id ? ' data-property-id="' + esc(c.p.id) + '"' : '';
       return '<div class="sw-bs-row">' +
         '<button type="button" class="sw-gold sw-bs-lead" data-bs-lead>השארת פרטים</button>' +
-        '<a class="sw-wa-btn" href="' + esc($('swWa').href) + '" target="_blank" rel="noopener" data-contact="wa"' + pid + fairSheetAttr('whatsapp') + '>וואטסאפ</a>' +
-        '<a class="sw-white" href="' + esc($('swCall').href) + '" data-contact="call"' + pid + fairSheetAttr('call') + '>חיוג</a></div>';
+        '<a class="sw-wa-btn" target="_blank" rel="noopener" data-contact="wa">וואטסאפ</a>' +
+        '<a class="sw-white" data-contact="call">חיוג</a></div>';
+    }, onOpen: function () {
+      var p = cur() && cur().p;
+      if (p) bindContact($('swBsBody').querySelector('[data-contact="wa"]'), $('swBsBody').querySelector('[data-contact="call"]'), p, advertiser(p));
     } },
     // §5b: חמש העצות של הקהל, ההסתייגות, והפנייה ליועץ הנדל״ן של הנכס
     advice: { art: '', title: 'קבלו עצה ממומחה', sub: '', btns: [], body: function (c) {
@@ -4133,7 +4121,7 @@
         '<p class="sw-adv-disc">מידע כללי בלבד, ואינו מחליף ייעוץ משפטי, מיסויי או מקצועי.</p>';
     } }
   };
-  var bsQueue = [], bsKind = '', bsOpener = null, bsT = 0, bsCtx = null;
+  var bsQueue = [], bsKind = '', bsOpener = null, bsCtx = null;
   function bsBlocked() { return !$('swTour').hidden || !$('swSheet').hidden || !$('swFilter').hidden; }
   function bsOpen(kind, ctx, force) {
     if (bsKind === kind || bsQueue.some(function (q) { return q.kind === kind; })) return;
@@ -4165,13 +4153,11 @@
     shukTrack('swipe_nudge_view', { kind: kind });
     if (kind === 'help') shukTrack('swipe_help_open', {});
     setTimeout(reelSync, 0);
-    clearTimeout(bsT);
   }
   function bsClose(how) {
     var wrap = $('swBsWrap');
     if (wrap.hidden) return;
     var kind = bsKind;
-    clearTimeout(bsT);
     wrap.hidden = true;
     bsKind = ''; bsCtx = null;
     openStack = openStack.filter(function (x) { return x !== wrap; });
@@ -4665,12 +4651,7 @@
   function setView(v, likedOnly, npOnly, fromPop) {
     /* ‏F8a: ההדרכה שייכת להחלקה - מעבר לרשימה, למפה או ל"אהבתי" סוגר אותה, בלי לסמן אותה
        כ"נראתה" (בביקור הבא היא תוצג שוב, כמו מי שלא סיים/ה אותה) */
-    if (v !== 'deck' && !$('swTour').hidden) {
-      clearTimeout(tourT);
-      var tc = $('swTopCard') && $('swTopCard').querySelector('.sw-card');
-      if (tc) tc.classList.remove('sw-co-wig', 'sw-co-upc', 'sw-touring', 'sw-touring-up', 'sw-co-still');
-      closeDialog($('swTour'));
-    }
+    if (v !== 'deck') endTour();
     if (v === 'list' && filter.fair && !likedOnly && !npOnly) {
       shukTrack('swipe_fair_list', { deal: filter.deal, rooms: filter.rooms || 0 });
       location.href = fairListHref('swipe_list');
@@ -4764,8 +4745,7 @@
      בהחלקה אמיתית או אחרי 8 שניות, ישר לחפיסה (תומר 29.12: טיפ אחד, בלי גיליון סיום).
      ‏prefers-reduced-motion - בלי תנועה. */
   var HAND = '<svg class="sw-hand" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 14a8 8 0 0 1-8 8"/><path d="M18 11v-1a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/><path d="M14 10V9a2 2 0 0 0-2-2a2 2 0 0 0-2 2v1"/><path d="M10 9.5V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v10"/><path d="M18 11a2 2 0 1 1 4 0v3a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>';
-  var TOUR_ART = '<span class="sw-co-hline"></span><span class="sw-co-arrows"><span>‹</span><span>›</span></span>' +
-    '<span class="sw-co-hand-x">' + HAND + '</span>';
+  $('swTourArt').innerHTML = '<span class="sw-co-hline"></span><span class="sw-co-arrows"><span>‹</span><span>›</span></span><span class="sw-co-hand-x">' + HAND + '</span>';
   function tourKey() { return 'sk_swipe_tour_seen_' + (isDesktop() ? 'desktop' : 'mobile'); }
   var tourThisVisit = false;   // ביקור = טעינת דף; "התחילו להחליק" שוב באותו ביקור אינו ביקור חדש
   var tourWait = 0, tourT = 0;
@@ -4785,7 +4765,16 @@
     tourWait = 0; tourPending = false;
     if (!force) { tourThisVisit = true; store(tourKey(), '1'); }
     placeTour();
-    showTip();
+    $('swTourSub').textContent = 'גררו למעלה או הקישו על ״' + (phoneC() ? 'לפרטים ויצירת קשר״' : 'פרטים ויצירת קשר״') + ' - וכל הפרטים נפתחים' +
+      (isDesktop() ? '. במקלדת: → שמירה · ← דילוג · ↑ פרטים' : '');
+    $('swTour').classList.remove('is-still');
+    var card = $('swTopCard').querySelector('.sw-card');
+    if (card) {
+      card.classList.add('sw-touring', 'sw-co-wig');
+      card.addEventListener('pointerdown', stillHand, { once: true });
+    }
+    clearTimeout(tourT);
+    tourT = setTimeout(endTour, 8000);
     openDialog($('swTour'));
     setTimeout(function () { $('swTourOk').focus({ preventScroll: true }); }, 40);
   }
@@ -4797,30 +4786,16 @@
     t.style.width = r.width + 'px'; t.style.height = r.height + 'px';
   }
   window.addEventListener('resize', function () { if (!$('swTour').hidden) placeTour(); });
-  function showTip() {
-    $('swTourSub').textContent = 'גררו למעלה או הקישו על ״' + (phoneC() ? 'לפרטים ויצירת קשר״' : 'פרטים ויצירת קשר״') + ' - וכל הפרטים נפתחים' +
-      (isDesktop() ? '. במקלדת: → שמירה · ← דילוג · ↑ פרטים' : '');
-    $('swTourArt').innerHTML = TOUR_ART;
-    $('swTour').classList.remove('is-still');
-    var card = $('swTopCard') && $('swTopCard').querySelector('.sw-card');
-    if (card) {
-      card.classList.remove('sw-co-still');
-      card.classList.add('sw-touring', 'sw-co-wig');
-      card.addEventListener('pointerdown', stillHand, { once: true });
-    }
-    clearTimeout(tourT);
-    tourT = setTimeout(endTour, 8000);
-  }
   function stillHand() {
     $('swTour').classList.add('is-still');
     var card = $('swTopCard') && $('swTopCard').querySelector('.sw-card');
-    if (card) card.classList.add('sw-co-still');
+    if (card) card.classList.remove('sw-co-wig');
   }
   function endTour() {
     if ($('swTour').hidden) return;
     clearTimeout(tourT);
     var card = $('swTopCard') && $('swTopCard').querySelector('.sw-card');
-    if (card) card.classList.remove('sw-co-wig', 'sw-touring', 'sw-co-still');
+    if (card) card.classList.remove('sw-co-wig', 'sw-touring');
     closeDialog($('swTour'), card);
   }
   $('swTourOk').addEventListener('click', endTour);

@@ -341,11 +341,10 @@ html body #swSheet:not(.is-lead) .has-phone #swCta{padding:0 6px;border:1.5px so
 .sw-co-hand-x{position:absolute;left:50%;top:30%;margin-left:-21px;margin-top:-6px;--hx:90px;animation:swCoHand2 4.2s ease-in-out infinite}
 .sw-tour.is-still .sw-co-hand-x{animation:none}
 /* הכרטיס עצמו זז עם ההדרכה */
-/* לולאה: 3 שניות תנועה ו-1.2 שניות מנוחה, עד שנוגעים בכרטיס (‏sw-co-still) */
+/* לולאה: 3 שניות תנועה ו-1.2 שניות מנוחה, עד שנוגעים בכרטיס (‏stillHand) */
 .sw-card.sw-co-wig{animation:swCoWig2 4.2s ease-in-out infinite}
 .sw-card.sw-co-wig .sw-stamp.is-like{animation:swCoSL 4.2s ease-in-out infinite}
 .sw-card.sw-co-wig .sw-stamp.is-skip{animation:swCoSS 4.2s ease-in-out infinite}
-.sw-card.sw-co-wig.sw-co-still,.sw-card.sw-co-still .sw-stamp{animation:none}
 @keyframes swCoWig2{0%,6%{transform:none}16%,21%{transform:translateX(12%) rotate(5deg)}30%,37%{transform:none}47%,53%{transform:translateX(-12%) rotate(-5deg)}61%,100%{transform:none}}
 @keyframes swCoHand2{0%,6%{transform:translate(0,0)}16%,21%{transform:translate(var(--hx),-6px) rotate(14deg)}30%,37%{transform:translate(0,0)}47%,53%{transform:translate(calc(var(--hx) * -1),-6px) rotate(-14deg)}61%,100%{transform:translate(0,0)}}
 @keyframes swCoSL{0%,10%{opacity:0}16%,24%{opacity:1}31%,100%{opacity:0}}
@@ -611,9 +610,9 @@ html body .sw-st-prog p{margin:0;font-weight:700;color:#fff;text-shadow:0 1px 6p
   animation:swBsUp .34s var(--ease-drawer) both;transition:transform .2s var(--ease-out);touch-action:pan-y}
 .sw-bs.is-tall,.sw-bs.is-help{max-height:min(72dvh,640px)}
 /* גיליונות "אהבתי" נמוכים: הכפתורים בשורה אחת, כדי שהמחיר של הכרטיס יישאר גלוי מעל הגיליון */
-.sw-bs.is-like3,.sw-bs.is-like6{gap:6px;padding-top:10px}
-.sw-bs.is-like3 .sw-bs-btns,.sw-bs.is-like6 .sw-bs-btns{flex-direction:row}
-.sw-bs.is-like3 .sw-bs-btns>*,.sw-bs.is-like6 .sw-bs-btns>*{flex:1 1 0;min-width:0}
+.sw-bs:is(.is-like3,.is-like6){gap:6px;padding-top:10px}
+.sw-bs:is(.is-like3,.is-like6) .sw-bs-btns{flex-direction:row}
+.sw-bs:is(.is-like3,.is-like6) .sw-bs-btns>*{flex:1 1 0;min-width:0}
 @keyframes swBsUp{from{transform:translateY(100%)}to{transform:none}}
 @media (min-width:1024px){.sw-bs{left:50%;right:auto;width:500px;margin-left:-250px}}
 @media (prefers-reduced-motion:reduce){.sw-bs{animation:swFade .2s ease-out both}.sw-bs-dim{animation:none}}
@@ -623,14 +622,14 @@ html body .sw-st-prog p{margin:0;font-weight:700;color:#fff;text-shadow:0 1px 6p
 .sw-bs-art{position:relative;display:flex;justify-content:center;margin-top:4px}
 /* ‏D3 מקום 2 (תומר 29.10 00:52): בגיליונות "אהבתי" גבריאלה בגזירה בקצה השמאלי, הטקסט והכפתורים מימין */
 .sw-bs-fig img{display:block;width:100%;height:100%;max-width:none;border:0;border-radius:0;box-shadow:none;background:none;object-fit:cover;object-position:0 0}
-.sw-bs.is-like3,.sw-bs.is-like6{min-height:196px;align-items:flex-start;text-align:right;padding:14px 20px calc(20px + var(--sw-safe-b)) 116px}
-.sw-bs.is-like3 .sw-bs-grip,.sw-bs.is-like6 .sw-bs-grip{position:absolute;top:8px;left:50%;margin-left:-22px}
-.sw-bs.is-like3 .sw-bs-art,.sw-bs.is-like6 .sw-bs-art{position:absolute;left:0;bottom:0;margin:0}
+.sw-bs:is(.is-like3,.is-like6){min-height:196px;align-items:flex-start;text-align:right;padding:14px 20px calc(20px + var(--sw-safe-b)) 116px}
+.sw-bs:is(.is-like3,.is-like6) .sw-bs-grip{position:absolute;top:8px;left:50%;margin-left:-22px}
+.sw-bs:is(.is-like3,.is-like6) .sw-bs-art{position:absolute;left:0;bottom:0;margin:0}
 .sw-bs-fig{position:relative;display:block;width:96px;height:146px;overflow:hidden}
-.sw-bs.is-like3 :is(.sw-bs-title,.sw-bs-sub),.sw-bs.is-like6 :is(.sw-bs-title,.sw-bs-sub){text-align:right}
-.sw-bs.is-like3 .sw-bs-btns,.sw-bs.is-like6 .sw-bs-btns{align-self:stretch}
+.sw-bs:is(.is-like3,.is-like6) :is(.sw-bs-title,.sw-bs-sub){text-align:right}
+.sw-bs:is(.is-like3,.is-like6) .sw-bs-btns{align-self:stretch}
 @media(min-width:1024px){
-  .sw-bs.is-like3,.sw-bs.is-like6{width:404px;min-height:176px}
+  .sw-bs:is(.is-like3,.is-like6){width:404px;min-height:176px}
   .sw-bs-fig{width:88px;height:126px}
 }
 .fav-ico{color:var(--fav-green)}
