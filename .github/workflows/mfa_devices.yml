@@ -10,6 +10,7 @@ on:
       - "supabase/migrations/**"
       - "scripts/mfa_trusted_devices_test.py"
       - "scripts/passkey_guard_test.py"
+      - "scripts/passkey_trust_test.py"
       - ".github/workflows/mfa_devices.yml"
   push:
     branches: [main]
@@ -17,6 +18,7 @@ on:
       - "supabase/migrations/**"
       - "scripts/mfa_trusted_devices_test.py"
       - "scripts/passkey_guard_test.py"
+      - "scripts/passkey_trust_test.py"
       - ".github/workflows/mfa_devices.yml"
   workflow_dispatch:
 
@@ -44,3 +46,6 @@ jobs:
 
       - name: מפתחות כניסה (שינוי סיסמה והתראה)
         run: python3 scripts/passkey_guard_test.py
+
+      - name: טביעת אצבע פוטרת מאימות רק כשהמפתח אומת
+        run: python3 scripts/passkey_trust_test.py

@@ -2106,7 +2106,7 @@ async function renderMfaSection(){
   }
   // במקביל ל-mfa_status: המקטע של הכניסה בוואטסאפ לא מחכה לו
   const phoneSt = phoneSigninStatus().catch((err)=>{ console.warn('phone signin status failed', err); return null; });
-  // כניסה עם טביעת אצבע (docs/passkey-login.md). היא במקום הסיסמה, לא במקום האימות.
+  // כניסה עם טביעת אצבע (docs/passkey-login.md). מפתח שאומת פעם אחת פוטר גם מהאימות.
   // נטענת לפני הציור, כי היא ראשונה במקטע והופעה מאוחרת שלה מזיזה כפתור מתחת לאצבע
   const passkeyBlock = document.createElement('div');
   passkeyBlock.className = 'mfa-block';
@@ -2127,7 +2127,7 @@ async function renderMfaSection(){
 
   await Promise.race([passkeyReady, new Promise(done => setTimeout(done, 1500))]);
   host.innerHTML =
-      ((s.admin || s.manager) ? '<p class="mfa-help" style="margin:0 0 4px">לחשבון עם הרשאת ניהול (מנהל/ת משרד או מנהל/ת פלטפורמה) אימות כניסה הוא חובה, גם בלי להפעיל כאן כלום (חוץ ממכשיר שאומת ונזכר). בכניסה אפשר לעבור בוואטסאפ, ואם הופעלה - גם באפליקציה.</p>' : '')
+      ((s.admin || s.manager) ? '<p class="mfa-help" style="margin:0 0 4px">לחשבון עם הרשאת ניהול (מנהל/ת משרד או מנהל/ת פלטפורמה) אימות כניסה הוא חובה, גם בלי להפעיל כאן כלום (חוץ ממכשיר שאומת ונזכר, או כניסה בטביעת אצבע שכבר אומתה פעם אחת). בכניסה אפשר לעבור בוואטסאפ, ואם הופעלה - גם באפליקציה.</p>' : '')
     + '<div class="mfa-block" id="mfaWaBlock"></div>'
     + '<div class="mfa-block" id="mfaTotpBlock"></div>'
     + '<div class="mfa-block" id="mfaDevBlock"></div>'
@@ -2352,11 +2352,11 @@ async function renderMfaDevicesBlock(box, s, fb){
     box.innerHTML = '<p class="mfa-block-h">🔒 מכשירים זכורים</p>'
       + '<p class="mfa-help" style="margin:0 0 8px;text-align:right">מכשיר שאומת נזכר ' + Number(days) + ' יום, ובכניסה ממנו אין צורך בהודעה נוספת. '
       + (count === 0 ? 'אין מכשירים זכורים כרגע.' : count === 1 ? 'כרגע מכשיר אחד זכור.' : 'כרגע ' + count + ' מכשירים זכורים.') + '</p>'
-      + (count ? '<button type="button" class="btn btn-ghost btn-block">לשכוח את כל המכשירים</button>' : '');
+      // גם בלי מכשיר זכור: הכפתור מבטל גם את הפטור של טביעת אצבע (docs/passkey-login.md)
+      + '<button type="button" class="btn btn-ghost btn-block">לשכוח את כל המכשירים</button>';
     const btn = box.querySelector('button');
-    if (!btn) return;
     btn.addEventListener('click', async ()=>{
-      if (!confirm('לשכוח את כל המכשירים? בכניסה הבאה מכל מכשיר יידרש אימות מחדש.')) return;
+      if (!confirm('לשכוח את כל המכשירים? בכניסה הבאה מכל מכשיר יידרש אימות מחדש, גם בכניסה עם טביעת אצבע.')) return;
       btn.disabled = true;
       const { error } = await sb.rpc('mfa_devices_forget');
       if (error){
