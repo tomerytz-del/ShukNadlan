@@ -17,7 +17,6 @@ create table if not exists public.passkey_trust (
   last_session  uuid,
   trusted_at    timestamptz
 );
-create index if not exists passkey_trust_session_idx on public.passkey_trust (last_session);
 create index if not exists passkey_trust_user_idx on public.passkey_trust (user_id);
 alter table public.passkey_trust enable row level security;
 revoke all on table public.passkey_trust from public, anon, authenticated;
@@ -34,13 +33,14 @@ as $$
 declare
   v_uid     uuid;
   v_creds   uuid[];
+  v_builtin boolean;
   v_trusted timestamptz;
 begin
   select s.user_id into v_uid from auth.sessions s where s.id = new.session_id;
-  select array_agg(c.id) into v_creds
+  select array_agg(c.id), bool_and(c.transports::text like '%"internal"%') into v_creds, v_builtin
     from auth.webauthn_credentials c
    where c.user_id = v_uid and c.xmin = pg_current_xact_id()::xid;
-  if v_uid is null or coalesce(cardinality(v_creds), 0) <> 1 then
+  if coalesce(cardinality(v_creds), 0) <> 1 then
     raise warning 'passkey_login_verified: המפתח של הכניסה לא זוהה';
     return null;
   end if;
@@ -52,9 +52,7 @@ begin
 
   -- רק מאמת מובנה במכשיר (טלפון, Windows Hello). מפתח USB עלול להסתפק בנגיעה בלי אצבע או קוד:
   -- Supabase מבקש userVerification ‏'preferred' ואינו שומר אם האימות נעשה.
-  if v_trusted is not null and public.mfa_device_trust_days() > 0
-     and exists (select 1 from auth.webauthn_credentials c
-                  where c.id = v_creds[1] and c.transports::text like '%"internal"%') then
+  if v_trusted is not null and v_builtin and public.mfa_device_trust_days() > 0 then
     insert into public.wa_login_verifications (user_id, session_id, nonce, verified_at)
     values (v_uid, new.session_id, 'passkey:' || left(v_creds[1]::text, 8), now());
   end if;
@@ -204,6 +202,22 @@ $$;
 
 revoke all on function public.mfa_devices_forget() from public, anon, authenticated;
 grant execute on function public.mfa_devices_forget() to authenticated;
+
+-- וכך גם כיבוי האימות בוואטסאפ. הגוף מ-20271121150000 ועוד שורה.
+create or replace function public.mfa_trusted_devices_on_2fa_off()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  delete from passkey_trust where user_id = old.user_id;
+  delete from mfa_trusted_devices where user_id = old.user_id;
+  return old;
+end;
+$$;
+
+revoke all on function public.mfa_trusted_devices_on_2fa_off() from public, anon, authenticated;
 
 drop trigger if exists passkey_trust_on_verified on public.wa_login_verifications;
 create trigger passkey_trust_on_verified

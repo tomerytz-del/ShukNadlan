@@ -146,6 +146,9 @@ def main():
     call(B, login(B, old_b), "select mfa_devices_forget()")
     check("לשכוח את כל המכשירים מבטל את האישור", verified(login(B, old_b)), 0)
     check("רק של אותו חשבון", verified(login(A, new)), 1)
+    verify(B, login(B, old_b))
+    psql(f"insert into agent_wa_2fa values ('{B}'); delete from agent_wa_2fa where user_id = '{B}'")
+    check("וכך גם כיבוי האימות בוואטסאפ", verified(login(B, old_b)), 0)
     as_auth(f"delete from auth.webauthn_credentials where id = '{new}'")
     check("מפתח שהוסר אינו מאושר שוב", trust(A, ok, new), "f")
 
