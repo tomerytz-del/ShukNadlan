@@ -62,11 +62,17 @@
     var same = function (o, a) { return o.price === a.price; };
     var markSame = function (a) { a.kind = 'same'; };
     [[true, 0], [false, 0], [true, 1], [false, 1]].forEach(function (s) { pass(same, s[0], s[1], markSame); });
-    var changed = function (o, a) { return !!priceKind(o.price, a.price, a.parts); };
-    var markFix = function (a, o) { a.kind = 'fix'; a.old = o; a.why = priceKind(o.price, a.price, a.parts); };
-    [[true, 0], [false, 0], [true, 1], [false, 1]].forEach(function (s) { pass(changed, s[0], s[1], markFix); });
+    var why = function (o, a) { return priceKind(o.price, a.price, a.parts); };
+    var rounded = function (o, a) { return why(o, a) === 'rounded'; };
+    var markFix = function (a, o) { a.kind = 'fix'; a.old = o; a.why = why(o, a); };
+    var markUnclear = function (a, o) { a.kind = 'unclear'; a.old = o; };
+    [[true, 0], [false, 0], [true, 1], [false, 1]].forEach(function (s) { pass(rounded, s[0], s[1], markFix); });
+    /* חצי או חלק: תיקון רק באותה תת-חלקה ובאותו יום. במגרשים זהים שנמכרו יחד (מזרע,
+       22 ביום אחד) מחיר כפול יכול להיות מגרש אחר, ולכן בלי תת-חלקה זהה - לבדיקה. */
+    pass(why, true, 0, markFix);
+    pass(why, false, 1, markUnclear);
     /* אותה תת-חלקה, אותו יום ושטח, ומחיר אחר לגמרי: לא כותבים ולא מנחשים. */
-    pass(function () { return true; }, true, 0, function (a, o) { a.kind = 'unclear'; a.old = o; });
+    pass(function () { return true; }, true, 0, markUnclear);
     list.forEach(function (a) { if (!a.kind) a.kind = 'new'; });
     var pick = function (k) { return list.filter(function (a) { return a.kind === k; }); };
     return { same: pick('same'), fix: pick('fix'), unclear: pick('unclear'), fresh: pick('new') };
@@ -109,7 +115,8 @@
     var box = el('dealsFileBox');
     var p = parse(await file.text());
     if (p.error) { state = null; box.innerHTML = ''; showToast(p.error); return; }
-    state = { file: p, items: [], busy: false };
+    /* busy כבר בהשוואה: קובץ שני שנבחר באמצע היה מערבב את היישובים שלו בראשון */
+    state = { file: p, items: [], busy: 'משווה למאגר' };
     for (var i = 0; i < p.settlements.length; i++) {
       var s = p.settlements[i];
       box.innerHTML = '<p class="acc-sub">משווה למאגר: ' + escapeHtml(s.name) + ' (' + (i + 1) + ' מתוך ' + p.settlements.length + ')</p>';
@@ -122,6 +129,7 @@
       } catch (e) { it.error = e.message; it.on = false; }
       state.items.push(it);
     }
+    state.busy = false;
     render();
   }
 
@@ -199,7 +207,7 @@
       catch (e) { todo[i].error = 'נכשל: ' + e.message; todo[i].on = false; }
     }
     /* גם רשימה של יישוב אחר שלא סומנה נרשמת, אחרת היישוב חוזר בראש כל סריקה */
-    var failed = state.file.failed.concat(state.items.filter(function (x) { return x.foreign && !x.on && !x.done; })
+    var failed = state.file.failed.concat(state.items.filter(function (x) { return x.foreign && !x.on && !x.done && !x.error; })
       .map(function (x) { return { name: x.s.name, error: 'עיר אחרת: העסקאות בקובץ אינן של היישוב' }; }));
     var lost = 0;
     for (var j = 0; j < failed.length; j++) {
@@ -228,7 +236,7 @@
       var f = inp.files && inp.files[0];
       inp.value = '';
       if (!f || (state && state.busy)) return;
-      open(f).catch(function (e) { box.innerHTML = ''; showToast('קריאת הקובץ נכשלה: ' + heErr(e)); });
+      open(f).catch(function (e) { state = null; box.innerHTML = ''; showToast('קריאת הקובץ נכשלה: ' + heErr(e)); });
     });
     box.addEventListener('change', function (e) {
       if (!state) return;
