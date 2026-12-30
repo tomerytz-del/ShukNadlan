@@ -6,6 +6,7 @@ import {
   generateMarketingCopy,
   LivingSizeClaimError,
   noLongDash,
+  dealHeadline,
   placeLine,
   priceLine,
   specLine,
@@ -321,7 +322,7 @@ function buildMessage(row: any, marketing: { description: string; post: string }
   const link = propertyUrl(row.property_id);
   const lead = (row.post_text?.trim() || marketing.post || marketing.description).trim();
 
-  const lines = [lead, ""];
+  const lines = [`🏠 ${dealHeadline(row)}`, "", lead, ""];
   const place = placeLine(row);
   const specs = specLine(row);
   const price = priceLine(row);
@@ -395,10 +396,11 @@ function buildInstagramCaption(row: any, marketing: { description: string; post:
   ].filter((t, i, a): t is string => Boolean(t) && a.indexOf(t) === i);
 
   const tail = [...facts, "", tags.join(" ")].join("\n");
-  const room = IG_CAPTION_MAX - tail.length - 2;
+  const head = `🏠 ${dealHeadline(row)}`;
+  const room = IG_CAPTION_MAX - tail.length - head.length - 4;
   if (lead.length > room) lead = lead.slice(0, Math.max(room - 1, 0)).trimEnd() + "…";
 
-  return noLongDash([lead, "", tail].join("\n").replace(/\n{3,}/g, "\n\n").trim());
+  return noLongDash([head, "", lead, "", tail].join("\n").replace(/\n{3,}/g, "\n\n").trim());
 }
 
 // ---------------------------------------------------------------------------

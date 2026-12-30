@@ -91,6 +91,21 @@ export function placeLine(row: PropertyFacts): string {
   return [row.neighborhood, row.street, row.city].filter(Boolean).join(", ");
 }
 
+/** "למכירה בעפולה: דירה" - השורה הראשונה בכל פוסט: ברשת רואים רק את ההתחלה, עד "עוד". */
+export function dealHeadline(row: PropertyFacts): string {
+  const city = String(row.city ?? "").trim();
+  return `${row.deal_type === "rent" ? "להשכרה" : "למכירה"}${city ? ` ב${city}` : ""}: ${row.property_type || "נכס"}`;
+}
+
+/** המיקום למודל, עם תווית לכל חלק. ב-placeLine אין, והמודל כתב "בשכונת קינמון" על רחוב (42 מודעות, 30.12.2026). */
+function labeledPlace(row: PropertyFacts): string[] {
+  return [
+    row.city ? `עיר: ${row.city}` : "",
+    row.neighborhood ? `שכונה: ${row.neighborhood}` : "",
+    row.street ? `רחוב (לא שכונה): ${row.street}` : "",
+  ].filter(Boolean);
+}
+
 /** ‏קודי המאפיינים בעברית — אותו אוצר של FEATURE_LABELS ב-assets/property.js.
  *
  *  עד 30.9.2026 המודל קיבל את הקודים עצמם (‏"mamad, balcony, elevator"),
@@ -130,7 +145,7 @@ export function factsText(row: PropertyFacts): string {
     `סוג עסקה: ${dealType}`,
     row.property_type ? `סוג נכס: ${row.property_type}` : null,
     row.category === "commercial" ? "מדובר בנכס מסחרי" : null,
-    placeLine(row) ? `מיקום: ${placeLine(row)}` : null,
+    ...labeledPlace(row),
     specLine(row) ? `נתונים: ${specLine(row)}` : null,
     row.built_size_sqm ? `שטח בנוי: ${Math.round(row.built_size_sqm)} מ״ר` : null,
     priceLine(row) ? `מחיר: ${priceLine(row)}` : null,
@@ -186,7 +201,7 @@ marketing_description - 50 עד 90 מילים, פסקה אחת רציפה, מת�
 
 post_text - פוסט לפייסבוק ולאינסטגרם, 35 עד 60 מילים בשניים-שלושה משפטים,
 בטון חם ואנושי שפונה לקורא/ת - טקסט שמספר על בית, לא שורת נתונים.
-**מתחת לפוסט המערכת מוסיפה בעצמה שורות עם המיקום, מספר החדרים, השטח,
+**מעל הפוסט המערכת מוסיפה שורה עם סוג העסקה, העיר וסוג הנכס, ומתחתיו שורות עם המיקום, מספר החדרים, השטח,
 הקומה והמחיר - ולכן אסור לחזור עליהם כרשימה ואסור לכתוב אותם כמספרים.**
 מותר להזכיר את השכונה או העיר בתוך משפט. הפוסט הוא הסיבה לעצור ולהסתכל:
 משפט פותח שמושך את העין, ואחריו מה שמייחד את הנכס ומה הוא נותן ביום-יום
