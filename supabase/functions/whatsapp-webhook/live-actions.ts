@@ -135,12 +135,14 @@ const AGREEMENT_SAID: Record<string, string> = {
   buy: "הזמנת תיווך לקנייה", sell: "הזמנת תיווך למכירה", tenant: "הזמנת תיווך לשכירות", landlord: "הזמנת תיווך להשכרה",
   exclusive_sell: "הסכם בלעדיות למכירה", exclusive_landlord: "הסכם בלעדיות להשכרה",
 };
+// בשכירות 10 אחוז מחודש ו-10 אחוז משנה הם סכומים אחרים, והבסיס ננעל בהסכם
+const FEE_OF: Record<string, string> = { monthly: " מהשכירות החודשית", yearly: " מהשכירות השנתית" };
 /**
  * השאלה לפני הסכם בשיחה, עם כל מה שננעל בו. קצרה: שאלה שנקטעה ב"כן" נשאלת שוב מהתחלה.
  * האזהרה חייבת להישאר בנוסח ש-skipOtpWarned מזהה (gabriela_live_test בודק).
  */
-export function agreementAskLine(a: { kind: string; who: string[]; places: string[]; pct?: number | null; amount?: number | null; from?: string | null; until?: string | null; notes?: string | null; unverified?: boolean }): string {
-  const fee = [a.pct ? `${a.pct} אחוז` : "", a.amount ? `${a.amount.toLocaleString("en-US")} שקל` : ""].filter(Boolean).join(" ועוד ");
+export function agreementAskLine(a: { kind: string; who: string[]; places: string[]; pct?: number | null; amount?: number | null; basis?: string | null; from?: string | null; until?: string | null; notes?: string | null; unverified?: boolean }): string {
+  const fee = [a.pct ? `${a.pct} אחוז${FEE_OF[a.basis || ""] || ""}` : "", a.amount ? `${a.amount.toLocaleString("en-US")} שקל` : ""].filter(Boolean).join(" ועוד ");
   const day = (iso: string) => iso.split("-").reverse().map(Number).join(".");
   const period = a.from && a.until ? ` מ-${day(a.from)} עד ${day(a.until)}` : "";
   return (a.unverified ? "בלי קוד אימות קשה יותר להוכיח מי חתם, וכל מי שיקבל את הקישור יראה את ההסכם. " : "") +

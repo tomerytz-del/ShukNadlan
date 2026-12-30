@@ -9813,10 +9813,13 @@ async function toolPrepareAgreement(ctx: ToolContext, input: Record<string, unkn
   };
   // שיחה חיה: מה שחסר נאמר לפני השאלה, והאזהרה על "בלי קוד" היא חלק ממנה. ב-30.12.2026 הסכם אחד
   // נשאל שבע פעמים: האזהרה באה רק אחרי ה"כן", וה"כן" הבא היה על שאלה שכבר לא אמרה אותה
+  if (ctx.dryRun && tpl.dealType === "rent" && Number(build.commission.pct) > 0 && !build.commission.basis) {
+    missing.push("ממה מחושב אחוז העמלה: מהשכירות החודשית או מהשנתית (commission_basis)");
+  }
   if (ctx.dryRun && missing.length) return notCreated;
   if (ctx.dryRun) return { ok: true, ask_line: agreementAskLine({
     kind, who: signers.map((sg) => sg.full_name), places: chosen.map((p) => [p.row.street, p.row.house_number].filter(Boolean).join(" ") || p.label),
-    pct: build.commission.pct, amount: build.commission.amount, from: exclusiveFrom, until: exclusiveUntil, notes: build.notes,
+    pct: build.commission.pct, amount: build.commission.amount, basis: build.commission.basis, from: exclusiveFrom, until: exclusiveUntil, notes: build.notes,
     // לא לפי verification_confirmed: ה"כן" יינתן על השאלה הזו, ולכן האזהרה חייבת להיות בה
     unverified: otpChoice(input.verification, false, otpPref?.agreements_skip_otp === true) === "confirm",
   }) };

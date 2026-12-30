@@ -361,6 +361,7 @@ eq("שאלת הפרסום המוכנה היא שאלת שמירה", plainSaveQue
   const warned = (content: string) => skipOtpWarned([{ role: "assistant", content }]);
   eq("השאלה על הסכם", [agreementAskLine(a), agreementAskLine({ kind: "exclusive_sell", who: ["דן", "רות"], places: ["הרצל 1"], amount: 20000, from: "2027-01-01", until: "2027-03-01", notes: "x" })],
     ["להוציא לדניאלה לוי הזמנת תיווך לקנייה, קרן היסוד 16, עמלה 2 אחוז?", "להוציא לדן ורות הסכם בלעדיות למכירה מ-1.1.2027 עד 1.3.2027, הרצל 1, עמלה 20,000 שקל, עם ההערה שנאמרה?"]);
+  eq("בשכירות נאמר ממה העמלה", ["monthly", "yearly"].map((basis) => agreementAskLine({ ...a, kind: "tenant", basis }).split("עמלה ")[1]), ["2 אחוז מהשכירות החודשית?", "2 אחוז מהשכירות השנתית?"]);
   eq("ה\"כן\" על השאלה מספיק להסכם בלי קוד, גם אחרי \"מה השאלה?\"", [warned(q), warned(`שאלתי: ${q}`), warned(forVoice(q)), plainSaveQuestion(q, AGR), warned(agreementAskLine(a))], [true, true, true, true, false]);
   eq("האישור עובר לכלי רק כשביקשו בלי קוד", [confirmedInput("prepare_agreement", { verification: "none" }).verification_confirmed, confirmedInput("prepare_agreement", { kind: "buy" }).verification_confirmed], [true, undefined]);
 }
