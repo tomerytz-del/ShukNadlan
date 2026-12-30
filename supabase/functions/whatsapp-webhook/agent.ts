@@ -9634,7 +9634,11 @@ async function toolPrepareAgreement(ctx: ToolContext, input: Record<string, unkn
       .select("agreements_skip_otp").eq("id", ctx.agent.id).maybeSingle(),
   ]);
   const otp = otpChoice(
-    input.verification, input.verification_confirmed, otpPref?.agreements_skip_otp === true);
+    input.verification,
+    // לפני השאלה בשיחה חיה עוד לא אישרו כלום: ה"כן" יינתן עליה, ולכן האזהרה חייבת להיות בה
+    !ctx.dryRun && input.verification_confirmed,
+    otpPref?.agreements_skip_otp === true,
+  );
 
   // ---- הנכסים
   const requested = (input.property_ids as string[] | undefined) || [];
@@ -9692,7 +9696,7 @@ async function toolPrepareAgreement(ctx: ToolContext, input: Record<string, unkn
   // גוש וחלקה נכנסים למסמך, והם קיימים רק על נכס של הסוכן/ת עצמו/ה.
   const ownIds = visible.filter((r) => r.agent_id === ctx.agent.id).map((r) => String(r.id));
   const planningByProperty = new Map<string, Record<string, unknown>>();
-  if (ownIds.length) {
+  if (ownIds.length && !ctx.dryRun) {
     const { data: planning } = await ctx.supabase
       .from("property_planning_info")
       .select("property_id, gush, helka")
@@ -9813,15 +9817,11 @@ async function toolPrepareAgreement(ctx: ToolContext, input: Record<string, unkn
   };
   // שיחה חיה: מה שחסר נאמר לפני השאלה, והאזהרה על "בלי קוד" היא חלק ממנה. ב-30.12.2026 הסכם אחד
   // נשאל שבע פעמים: האזהרה באה רק אחרי ה"כן", וה"כן" הבא היה על שאלה שכבר לא אמרה אותה
-  if (ctx.dryRun && tpl.dealType === "rent" && Number(build.commission.pct) > 0 && !build.commission.basis) {
-    missing.push("ממה מחושב אחוז העמלה: מהשכירות החודשית או מהשנתית (commission_basis)");
-  }
   if (ctx.dryRun && missing.length) return notCreated;
   if (ctx.dryRun) return { ok: true, ask_line: agreementAskLine({
     kind, who: signers.map((sg) => sg.full_name), places: chosen.map((p) => [p.row.street, p.row.house_number].filter(Boolean).join(" ") || p.label),
-    pct: build.commission.pct, amount: build.commission.amount, basis: build.commission.basis, from: exclusiveFrom, until: exclusiveUntil, notes: build.notes,
-    // לא לפי verification_confirmed: ה"כן" יינתן על השאלה הזו, ולכן האזהרה חייבת להיות בה
-    unverified: otpChoice(input.verification, false, otpPref?.agreements_skip_otp === true) === "confirm",
+    pct: build.commission.pct, amount: build.commission.amount, from: exclusiveFrom, until: exclusiveUntil, notes: build.notes,
+    unverified: otp === "confirm",
   }) };
 
   if (rawEmail && rawEmail !== String(client.email || "").trim().toLowerCase()) {
