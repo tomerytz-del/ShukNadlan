@@ -2109,6 +2109,7 @@ async function renderMfaSection(){
   // כניסה עם טביעת אצבע (docs/passkey-login.md). מפתח שאומת פעם אחת פוטר גם מהאימות.
   // נטענת לפני הציור, כי היא ראשונה במקטע והופעה מאוחרת שלה מזיזה כפתור מתחת לאצבע
   const passkeyBlock = document.createElement('div');
+  passkeyBlock.className = 'sec-list sec-passkey';
   passkeyBlock.hidden = true;
   const passkeyReady = crmNeed('passkey').then(()=> window.ShukPasskey && ShukPasskey.mountManage({ sb, host: passkeyBlock })).catch((err)=> console.warn('passkey block failed', err));
   let s;
@@ -2228,14 +2229,18 @@ function secRow(box, { name, sub, on, act }){
 function secFail(fb, text, btn){
   fb.style.color = 'var(--brick)';
   fb.textContent = text;
-  if (btn) btn.disabled = false;
+  btn.disabled = false;
 }
 
 /* ---- וואטסאפ ---- */
 function renderMfaWaBlock(box, s, fb){
   const name = 'אימות בוואטסאפ';
   // אצל מנהלים האימות חובה גם בלי הפעלה (mfa_status.required), ולכן אין מה להפעיל או לכבות
-  if (s.admin || (s.manager && s.has_phone)){
+  if (s.admin && !s.has_phone){
+    secRow(box, { name, sub: PHONE_SIGNIN_BLOCKS.no_phone, on: false });
+    return;
+  }
+  if (s.admin || s.manager){
     secRow(box, { name, sub: 'חובה למנהלים', on: true });
     return;
   }
@@ -3251,13 +3256,14 @@ function detectWhatsNew(uid){
   wnFeed = null;
   (window.requestIdleCallback || (fn => setTimeout(fn, 1500)))(async () => {
     // חלון אחד לכניסה: ההצעה קודמת ל"מה חדש", שמחכה לה עד 4 שניות (ואם היא מוצגת - לכניסה הבאה)
-    const offerP = Promise.race([passkeyOffer(uid), new Promise(done => setTimeout(done, 4000))]);
+    let offerOver = false;
+    const offerP = Promise.race([passkeyOffer(uid, ()=> !offerOver), new Promise(done => setTimeout(done, 4000))]);
     try {
       await wnFetch();
       if (wnProbedFor !== uid || !wnFeed) return;
       wnSyncBadge();
-      await offerP;
-      if (wnProbedFor !== uid) return;
+      if (await offerP || wnProbedFor !== uid) return;
+      offerOver = true;   // מכאן התור של "מה חדש": הצעה שהתעכבה לא תיפתח מתחתיו
       wnAutoOpen(uid);
     } catch { if (wnProbedFor === uid) wnProbedFor = null; }
   });
@@ -3278,12 +3284,12 @@ function autoPopupBlocked(){
 }
 
 /* ההצעה להפעיל טביעת אצבע (ShukPasskey.offer, docs/passkey-login.md). לא נכשלת לעולם */
-async function passkeyOffer(uid){
-  if (WN_HAD_GOTO) return;
+async function passkeyOffer(uid, stillFirst){
+  if (WN_HAD_GOTO) return false;
   try {
     await crmNeed('passkey');
-    await ShukPasskey.offer({ sb, uid, canShow: ()=> !autoPopupBlocked() });
-  } catch(err){ console.warn('passkey offer failed', err); }
+    return await ShukPasskey.offer({ sb, uid, canShow: ()=> stillFirst() && !autoPopupBlocked() });
+  } catch(err){ console.warn('passkey offer failed', err); return false; }
 }
 
 function wnAutoOpen(uid){

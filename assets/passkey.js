@@ -20,7 +20,9 @@
   // "במכשיר הזה כבר הופעלה": תצוגה בלבד - מעלה את הכפתור לראש המסך, בלי לחכות לשרת
   var USED_KEY = 'shuknadlan.passkey_used';
   var LABEL = 'טביעת אצבע או זיהוי פנים';
-  var ICON = '<svg style="flex:none" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/></svg>';
+  function svg(paths) { return '<svg style="flex:none" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + paths + '</svg>'; }
+  var ICON = svg('<path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/>');
+  var CHECK = svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>');
 
   function used() { try { return localStorage.getItem(USED_KEY) === '1'; } catch (e) { return false; } }
   function setUsed(on) {
@@ -171,7 +173,6 @@
 
   // הכרטיס והחלונית מוצגים בשלושה דפים בלי גיליון סגנון משותף, ולכן העיצוב נוסע עם הקובץ
   var CSS = '.pk{color:#0E1A33;text-align:center;font-family:Heebo,sans-serif;line-height:1.5}'
-    + '.pk-card{background:#fff;border-radius:20px;padding:24px 18px 14px}'
     + '.pk-art{width:112px;height:112px;margin:0 auto 14px;border-radius:50%;display:grid;place-items:center;background:#EAF0FF;color:#1F5BF0}'
     + '.pk-art.is-on{background:#E6F4EC;color:#166534}'
     + '.pk-art svg{width:64px;height:64px;stroke-width:1.5}'
@@ -209,7 +210,6 @@
     a.innerHTML = (icon || ICON).replace(/<path /g, '<path pathLength="1" ');
     return a;
   }
-  var CHECK = ICON.replace(/<path.*<\/svg>/, '<path d="M5 12.5l4.5 4.5L19 7.5"/></svg>');
   function button(text, cls, onClick) {
     var b = node('button', text, '', cls);
     b.type = 'button';
@@ -244,7 +244,7 @@
     addCss();
     var host = o.host;
     var on = !!(keys && keys.length);
-    var card = node('div', '', '', 'pk pk-card');
+    var card = node('div', '', '', 'pk');
     var msg = status(note);
     card.append(art(on),
       node(o.titleTag || 'p', on ? 'טביעת האצבע פעילה' : 'כניסה בנגיעה אחת', '', 'pk-title'),
@@ -292,26 +292,26 @@
      נשמר גם במכשיר וגם ב-user_metadata, כדי שהמחשב לא ישאל שוב את מי שסירב/ה בטלפון. */
   var OFFER_KEY = 'shuknadlan.passkey_offer.';
   var OFFER_SNOOZE = 14 * 864e5;
-  function offerState(uid, value) {
-    try {
-      if (value === undefined) return localStorage.getItem(OFFER_KEY + uid) || '';
-      localStorage.setItem(OFFER_KEY + uid, value);
-    } catch (e) { /* גלישה פרטית */ }
-    return '';
-  }
+  function readOffer(uid) { try { return localStorage.getItem(OFFER_KEY + uid) || ''; } catch (e) { return ''; } }
+  function saveOffer(uid, value) { try { localStorage.setItem(OFFER_KEY + uid, value); } catch (e) { /* גלישה פרטית */ } }
+  // מחזירה true כשהחלונית הוצגה
   async function offer(o) {
-    var seen = offerState(o.uid);
+    var seen = readOffer(o.uid);
     if (used() || !supported() || seen === 'never' || Date.now() - Number(seen || 0) < OFFER_SNOOZE) return;
     var s = (await o.sb.auth.getSession()).data.session;
     if (!s || s.user.id !== o.uid || phoneOnly(s.user) || (s.user.user_metadata || {}).passkey_offer === 'never') return;
     // אפליקציית אימות פעילה וה-session בלי קוד ממנה: ההפעלה הייתה נכשלת (insufficient_aal)
     var aal = (await o.sb.auth.mfa.getAuthenticatorAssuranceLevel()).data;
     if (aal && aal.nextLevel !== aal.currentLevel) return;
-    if (!(await deviceReady()) || !(await enabled())) return;
-    var list = await o.sb.auth.passkey.list();
-    if (list.error || (list.data || []).length || !o.canShow()) return;
-    offerState(o.uid, String(Date.now()));
-    openOffer(o);
+    if (!(await deviceReady()) || !o.canShow()) return;
+    var r = await Promise.all([enabled(), o.sb.auth.passkey.list()]);
+    if (!r[0] || r[1].error) return;
+    var has = (r[1].data || []).length > 0;
+    if (!has && !o.canShow()) return;
+    // גם כשכבר יש מפתח במכשיר אחר: בלי הסימון כל כניסה מכאן הייתה שואלת את השרת שוב
+    saveOffer(o.uid, String(Date.now()));
+    if (!has) openOffer(o);
+    return !has;
   }
   function openOffer(o) {
     addCss();
@@ -336,14 +336,19 @@
     });
     var more = node('div', '', '', 'pk-more');
     more.append(button('אחר כך', 'pk-link', close), button('לא להזכיר לי יותר', 'pk-link', function () {
-      offerState(o.uid, 'never');
+      saveOffer(o.uid, 'never');
       close();
-      o.sb.auth.updateUser({ data: { passkey_offer: 'never' } }).then(function (r) {
-        if (r.error) console.warn('passkey offer preference not saved to account', r.error);
-      }, function (e) { console.warn('passkey offer preference not saved to account', e); });
+      o.sb.auth.updateUser({ data: { passkey_offer: 'never' } })
+        .then(function (r) { if (r.error) throw r.error; })
+        .catch(function (err) { console.warn('passkey offer preference not saved to account', err); });
     }));
     d.append(art(), title, node('p', SUB_OFF, '', 'pk-sub'), go, msg, more);
-    d.addEventListener('click', function (e) { if (e.target === d && !go.disabled) close(); });
+    // לחיצה ברקע סוגרת. לפי המיקום ולא לפי target: גם הריווח שבתוך החלונית הוא ה-dialog עצמו
+    d.addEventListener('click', function (e) {
+      var r = d.getBoundingClientRect();
+      var inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      if (e.target === d && !inside && !go.disabled) close();
+    });
     d.addEventListener('close', function () { d.remove(); });
     document.body.appendChild(d);
     d.showModal();
