@@ -215,6 +215,8 @@
           var res = await o.sb.auth.registerPasskey();
           if (res.error) throw res.error;
           setUsed(true);
+          // מ-session מאומת, המפתח פוטר מאימות הכניסה. כשל = הכניסה הראשונה תבקש אותו פעם אחת
+          try { await o.sb.rpc('passkey_trust', { p_id: res.data.id }); } catch (e) { /* לא חוסם */ }
           var list = await o.sb.auth.passkey.list();
           render(o, ready, list.error ? keys.concat(res.data) : list.data, 'הופעל. בכניסה הבאה לוחצים על "' + LABEL + '".');
         } catch (err) {

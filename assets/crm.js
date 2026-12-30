@@ -2127,7 +2127,7 @@ async function renderMfaSection(){
 
   await Promise.race([passkeyReady, new Promise(done => setTimeout(done, 1500))]);
   host.innerHTML =
-      ((s.admin || s.manager) ? '<p class="mfa-help" style="margin:0 0 4px">לחשבון עם הרשאת ניהול (מנהל/ת משרד או מנהל/ת פלטפורמה) אימות כניסה הוא חובה, גם בלי להפעיל כאן כלום (חוץ ממכשיר שאומת ונזכר). בכניסה אפשר לעבור בוואטסאפ, ואם הופעלה - גם באפליקציה.</p>' : '')
+      ((s.admin || s.manager) ? '<p class="mfa-help" style="margin:0 0 4px">לחשבון עם הרשאת ניהול (מנהל/ת משרד או מנהל/ת פלטפורמה) אימות כניסה הוא חובה, גם בלי להפעיל כאן כלום (חוץ ממכשיר שאומת ונזכר, או כניסה בטביעת אצבע שכבר אומתה פעם אחת). בכניסה אפשר לעבור בוואטסאפ, ואם הופעלה - גם באפליקציה.</p>' : '')
     + '<div class="mfa-block" id="mfaWaBlock"></div>'
     + '<div class="mfa-block" id="mfaTotpBlock"></div>'
     + '<div class="mfa-block" id="mfaDevBlock"></div>'
