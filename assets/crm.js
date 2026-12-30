@@ -2101,11 +2101,20 @@ async function renderMfaSection(){
   host.innerHTML = '<p class="mfa-help">בודקים…</p>';
   // בלי דרך כניסה נוספת, אימות דו-שלבי היה סוגר את הכניסה - קודם מייל וסיסמה
   if (await mountAccountEmailIfNeeded(host, renderMfaSection)){
-    accSetCount('accSecurity', 'כבוי');
+    accSetCount('accSecurity', 'אימות כבוי');
     return;
   }
   // במקביל ל-mfa_status: המקטע של הכניסה בוואטסאפ לא מחכה לו
   const phoneSt = phoneSigninStatus().catch((err)=>{ console.warn('phone signin status failed', err); return null; });
+  // כניסה עם טביעת אצבע (docs/passkey-login.md). היא במקום הסיסמה, לא במקום האימות.
+  // נטענת לפני הציור, כי היא ראשונה במקטע והופעה מאוחרת שלה מזיזה כפתור מתחת לאצבע
+  const passkeyBlock = document.createElement('div');
+  passkeyBlock.className = 'mfa-block';
+  passkeyBlock.style.cssText = 'border-top:0;margin-top:0;padding-top:4px';
+  passkeyBlock.hidden = true;
+  const passkeyReady = crmNeed('passkey').then(()=> window.ShukPasskey && ShukPasskey.mountManage({
+    sb, host: passkeyBlock, titleClass: 'mfa-block-h',
+  })).catch((err)=> console.warn('passkey block failed', err));
   let s;
   try { s = await mfaStatus(); }
   catch(err){
@@ -2114,23 +2123,21 @@ async function renderMfaSection(){
     fb.textContent = heErr(err);
     return;
   }
-  accSetCount('accSecurity', s.required ? 'פעיל' : 'כבוי');
+  accSetCount('accSecurity', s.required ? 'אימות פעיל' : 'אימות כבוי');
 
+  await Promise.race([passkeyReady, new Promise(done => setTimeout(done, 1500))]);
   host.innerHTML =
       ((s.admin || s.manager) ? '<p class="mfa-help" style="margin:0 0 4px">לחשבון עם הרשאת ניהול (מנהל/ת משרד או מנהל/ת פלטפורמה) אימות כניסה הוא חובה, גם בלי להפעיל כאן כלום (חוץ ממכשיר שאומת ונזכר). בכניסה אפשר לעבור בוואטסאפ, ואם הופעלה - גם באפליקציה.</p>' : '')
-    + '<div class="mfa-block" id="mfaWaBlock" style="border-top:0;margin-top:0;padding-top:4px"></div>'
+    + '<div class="mfa-block" id="mfaWaBlock"></div>'
     + '<div class="mfa-block" id="mfaTotpBlock"></div>'
     + '<div class="mfa-block" id="mfaDevBlock"></div>'
-    + '<div class="mfa-block" id="mfaPhoneLoginBlock"></div>'
-    + '<div class="mfa-block" id="mfaPasskeyBlock" hidden></div>';
+    + '<div class="mfa-block" id="mfaPhoneLoginBlock"></div>';
+  // ראשון: זו הפעולה שמחפשים כאן, ובסוף הרשימה לא מצאו אותה (30.12.2026)
+  document.getElementById('mfaWaBlock').before(passkeyBlock);
   renderMfaWaBlock(document.getElementById('mfaWaBlock'), s, fb);
   renderPhoneSigninBlock(document.getElementById('mfaPhoneLoginBlock'), phoneSt, fb);
   renderMfaTotpBlock(document.getElementById('mfaTotpBlock'), s, fb);
   renderMfaDevicesBlock(document.getElementById('mfaDevBlock'), s, fb);
-  // כניסה עם טביעת אצבע (docs/passkey-login.md). היא במקום הסיסמה, לא במקום האימות שלמעלה
-  crmNeed('passkey').then(()=> window.ShukPasskey && ShukPasskey.mountManage({
-    sb, host: document.getElementById('mfaPasskeyBlock'), titleClass: 'mfa-block-h',
-  })).catch((err)=> console.warn('passkey block failed', err));
 }
 
 /* ---------- "מייל וסיסמה לכניסה" לחשבון שנפתח בוואטסאפ ----------
@@ -33224,6 +33231,7 @@ const NAV_GROUPS = [
        הלידים יושבות שם וכל הקישורים אליהן (מדריך ההתחלה, המנטור) ממשיכים */
     { acc:'accPrefs',         label:'ההגדרות שלי',       icon:'cog',      tab:'more', section:'account' },
     { acc:'accWallet',        label:'מנוי וארנק',        icon:'wallet',   tab:'more', section:'account' },
+    { acc:'accSecurity',      label:'אימות כניסה וטביעת אצבע', icon:'shield', tab:'more', section:'account' },
     { acc:'accNotifPrefs',    label:'התראות והודעות',    icon:'bell',     tab:'more', section:'work' },
     /* ההודעות שמנהל/ת הפלטפורמה שלח/ה לכל הסוכנים (admin_broadcast) - לקריאה
        חוזרת. docs/admin-command-center.md */
@@ -33231,7 +33239,6 @@ const NAV_GROUPS = [
     { acc:'accReminders',     label:'תזכורות וטיפים',    icon:'clock',    tab:'more', section:'work' },
     { acc:'accWhatsapp',      label:'גבריאלה בוואטסאפ',   icon:'chat',     tab:'more', section:'work' },
     { acc:'accEthics',        label:'הקוד האתי',         icon:'shield',   tab:'more', section:'support' },
-    { acc:'accSecurity',      label:'אימות כניסה',        icon:'shield',   tab:'more', section:'support' },
     /* אחרון, ובכוונה: הדרך החוצה קיימת ואינה מוסתרת, אבל היא גם לא שכנה של
        פעולה שעושים כל יום. */
     { acc:'accCloseAccount',  label:'מחיקת החשבון',      icon:'alert',    tab:'more', section:'support' },
