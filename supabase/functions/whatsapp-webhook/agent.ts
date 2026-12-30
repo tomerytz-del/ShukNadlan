@@ -211,7 +211,7 @@ import { agendaCut, SCREEN_CARDS } from "./agenda-cut.ts";
 import { CMA_LIVE_TOOLS, CMA_ON_SCREEN, cmaCard, cmaAskLine, cmaEmpty, cmaKind, cmaMatches, cmaTapLine, LAND_RE, sameSubject, similarDeals } from "./cma-live.ts";
 import { CMA_BUTTON_BODY, CMA_BUTTON_LABEL, cmaRow, cmaRowEmpty, cmaRowPlace, cmaRows, cmaTapCard, sendCmaReport } from "./cma-send.ts";
 import { insideWindow } from "./wa-window.ts";
-import { changedList, CHECKED_BEFORE_YES, CONFIRM_ACTION_TOOL, confirmedInput, confirmedOutbox, type LiveFiles, type LiveWrites, outboxCards, rowsToFix, savedCards, savesSomething } from "./live-actions.ts";
+import { agreementAskLine, changedList, CHECKED_BEFORE_YES, CONFIRM_ACTION_TOOL, confirmedInput, confirmedOutbox, type LiveFiles, type LiveWrites, outboxCards, rowsToFix, savedCards, savesSomething } from "./live-actions.ts";
 import { agendaCards, allClientsCard, clientCard, type LiveScreen, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard, type ScreenCard, totalsIn } from "./live-screen.ts";
 export type { OutboxItem };
 import { PLANNING_BUTTON_LABEL, planningLinkUrl } from "./planning-button.ts";
@@ -9606,21 +9606,13 @@ async function toolPrepareAgreement(ctx: ToolContext, input: Record<string, unkn
   // בעצמו/ה בדף החתימה (‏self_fill), והיא נשמרת רק בהסכם החתום. מיגרציה
   // 20270503090000, docs/id-numbers.md.
 
-  // מייל שהסוכן/ת מסר/ה בצ'אט: נשמר בכרטיס כדי שההסכם
-  // הבא לא ייעצר שוב, ומשמש מיד כערוץ לקוד האימות.
+  // מייל שהסוכן/ת מסר/ה בצ'אט: משמש מיד כערוץ לקוד האימות, ונשמר בכרטיס למטה
+  // כדי שההסכם הבא לא ייעצר שוב.
   const rawEmail = String(input.client_email || "").trim().toLowerCase();
   if (rawEmail && !EMAIL_RE.test(rawEmail)) {
     return { ok: false, error: `"${rawEmail}" אינה כתובת מייל תקינה. בקש/י מהסוכן/ת לבדוק ולשלוח שוב.` };
   }
   const clientEmail = rawEmail || String(client.email || "").trim() || null;
-  if (rawEmail && rawEmail !== String(client.email || "").trim().toLowerCase()) {
-    const { error } = await ctx.supabase
-      .from("agent_clients")
-      .update({ email: rawEmail })
-      .eq("id", client.id)
-      .eq("agent_id", ctx.agent.id);
-    if (error) console.warn("client email save failed", error.message);
-  }
 
   // ---- כרטיס הסוכן/ת והמשרד — מה שמודפס בראש המסמך
   // המשרד בשאילתה נפרדת ולא ב-embed‏ (agencies(name, address)). ראו
@@ -9812,6 +9804,32 @@ async function toolPrepareAgreement(ctx: ToolContext, input: Record<string, unkn
     });
   }
 
+  // ההסכם לא נוצר בכוונה. טופס חסר שנחתם נראה תקין עד הרגע שבו צריך אותו, ואז
+  // כבר אי אפשר לתקן אותו למפרע.
+  const notCreated = {
+    ok: false,
+    missing,
+    note: "ההסכם לא נוצר. בקש/י מהסוכן/ת את מה שחסר וקרא/י שוב ל-prepare_agreement.",
+  };
+  // שיחה חיה: מה שחסר נאמר לפני השאלה, והאזהרה על "בלי קוד" היא חלק ממנה. ב-30.12.2026 הסכם אחד
+  // נשאל שבע פעמים: האזהרה באה רק אחרי ה"כן", וה"כן" הבא היה על שאלה שכבר לא אמרה אותה
+  if (ctx.dryRun && missing.length) return notCreated;
+  if (ctx.dryRun) return { ok: true, ask_line: agreementAskLine({
+    kind, who: signers.map((sg) => sg.full_name), places: chosen.map((p) => [p.row.street, p.row.house_number].filter(Boolean).join(" ") || p.label),
+    pct: build.commission.pct, amount: build.commission.amount, from: exclusiveFrom, until: exclusiveUntil, notes: build.notes,
+    // לא לפי verification_confirmed: ה"כן" יינתן על השאלה הזו, ולכן האזהרה חייבת להיות בה
+    unverified: otpChoice(input.verification, false, otpPref?.agreements_skip_otp === true) === "confirm",
+  }) };
+
+  if (rawEmail && rawEmail !== String(client.email || "").trim().toLowerCase()) {
+    const { error } = await ctx.supabase
+      .from("agent_clients")
+      .update({ email: rawEmail })
+      .eq("id", client.id)
+      .eq("agent_id", ctx.agent.id);
+    if (error) console.warn("client email save failed", error.message);
+  }
+
   if (otp === "confirm") {
     return {
       ok: false,
@@ -9824,15 +9842,7 @@ async function toolPrepareAgreement(ctx: ToolContext, input: Record<string, unkn
     };
   }
 
-  if (missing.length) {
-    return {
-      ok: false,
-      missing,
-      // ההסכם לא נוצר בכוונה. טופס חסר שנחתם נראה תקין עד הרגע שבו צריך
-      // אותו, ואז כבר אי אפשר לתקן אותו למפרע.
-      note: "ההסכם לא נוצר. בקש/י מהסוכן/ת את מה שחסר וקרא/י שוב ל-prepare_agreement.",
-    };
-  }
+  if (missing.length) return notCreated;
 
   // ---- בלעדיות: קודם טופס ההסכמה לפעולות שיווק - מסמך נפרד כנדרש בחוק,
   // עם אותם חותמים. הבלעדיות נוצרת אחריו ומצביעה עליו (marketing_consent_id),

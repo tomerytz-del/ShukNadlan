@@ -6,7 +6,8 @@ import { cmaRequestId, cmaRequestText } from "../supabase/functions/whatsapp-web
 import { agendaCut } from "../supabase/functions/whatsapp-webhook/agenda-cut.ts";
 import { agendaCards, allClientsCard, clientCard, formCard, OPEN_CARD_TOOL, OPEN_FORM_TOOL, propertyCard, totalsIn } from "../supabase/functions/whatsapp-webhook/live-screen.ts";
 import { agentToolMutates } from "../supabase/functions/whatsapp-webhook/lookup_turn.ts";
-import { asksAgain, namedInQuestion, plainSaveQuestion, savedSentence, alreadyDone, changedList, CHECKED_BEFORE_YES, confirmedInput, isAssent, isCancel, LIVE_READS, LIVE_WRITES, outboxCards, requestAfterYes, sameInput, savedCards, savesSomething, within } from "../supabase/functions/whatsapp-webhook/live-actions.ts";
+import { agreementAskLine, asksAgain, namedInQuestion, plainSaveQuestion, savedSentence, alreadyDone, changedList, CHECKED_BEFORE_YES, confirmedInput, isAssent, isCancel, LIVE_READS, LIVE_WRITES, outboxCards, requestAfterYes, sameInput, savedCards, savesSomething, within } from "../supabase/functions/whatsapp-webhook/live-actions.ts";
+import { skipOtpWarned } from "../supabase/functions/_shared/agreement-build.ts";
 import { boardStatusFields, presentBoardListings } from "../supabase/functions/whatsapp-webhook/board-listings.ts";
 import { demandCard } from "../supabase/functions/whatsapp-webhook/demand-matches.ts";
 import { chunk, cleanForSpeech, fillerReply, forVoice, lastMinute, questionText, recapOf, RESUME_TEXT, SentenceBuffer, SpokenLimit, splitMessages } from "../supabase/functions/gabriela-live-llm/speech.ts";
@@ -156,7 +157,7 @@ eq("הלקוח שכבר נמצא", knownNote([{ title: "אבירם · לקוח/�
 
 // 24.12.2026: לקוח אחד נשמר רק בניסיון החמישי. הבדיקה לפני "לשמור?" רצה בלי אישור, ולכן אסור שתכתוב
 for (const t of CHECKED_BEFORE_YES) {
-  const fn = agent.match(new RegExp(`case "${t}": return await (\\w+)`))![1];
+  const fn = agent.match(new RegExp(`case "${t}":\\s+return await (\\w+)`))![1];
   const at = agent.indexOf(`async function ${fn}(`);
   const body = agent.slice(at, agent.indexOf("\n}\n", at));
   const stop = body.search(/if \(ctx\.dryRun\) return (?:\{ ok: true|await check\w*Import)/);
@@ -351,6 +352,18 @@ eq("יש מה לספר: המודל מנסח", [
   savedSentence("ask_mentor", {}, { ok: true }),
 ], Array(9).fill(null));
 eq("שאלת הפרסום המוכנה היא שאלת שמירה", plainSaveQuestion(savedSentence("create_property", {}, draft)!, PUBLISH), true);
+
+// 30.12.2026: הסכם אחד "בלי קוד" נשאל שבע פעמים, 3 דקות ו-12 שניות
+{
+  const a = { kind: "buy", who: ["דניאלה לוי"], places: ["קרן היסוד 16"], pct: 2 };
+  const AGR = [{ tool: "prepare_agreement", input: { verification: "none" } }];
+  const q = agreementAskLine({ ...a, unverified: true });
+  const warned = (content: string) => skipOtpWarned([{ role: "assistant", content }]);
+  eq("השאלה על הסכם", [agreementAskLine(a), agreementAskLine({ kind: "exclusive_sell", who: ["דן", "רות"], places: ["הרצל 1"], amount: 20000, from: "2027-01-01", until: "2027-03-01", notes: "x" })],
+    ["להוציא לדניאלה לוי הזמנת תיווך לקנייה, קרן היסוד 16, עמלה 2 אחוז?", "להוציא לדן ורות הסכם בלעדיות למכירה מ-1.1.2027 עד 1.3.2027, הרצל 1, עמלה 20,000 שקל, עם ההערה שנאמרה?"]);
+  eq("ה\"כן\" על השאלה מספיק להסכם בלי קוד, גם אחרי \"מה השאלה?\"", [warned(q), warned(`שאלתי: ${q}`), warned(forVoice(q)), plainSaveQuestion(q, AGR), warned(agreementAskLine(a))], [true, true, true, true, false]);
+  eq("האישור עובר לכלי רק כשביקשו בלי קוד", [confirmedInput("prepare_agreement", { verification: "none" }).verification_confirmed, confirmedInput("prepare_agreement", { kind: "buy" }).verification_confirmed], [true, undefined]);
+}
 
 // היומן: 47 באיחור ופגישה אחת היום. עד 23.12.2026 הפגישה של היום נחתכה
 const now = Date.parse("2026-12-23T10:00:00Z");
