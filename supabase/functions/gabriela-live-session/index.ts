@@ -61,6 +61,13 @@ async function signedUrl(): Promise<{ url: string; conversationId: string | null
   }
 }
 
+/** מה שהכלים החזירו לפני הניתוק (gabriela-live-llm, notes). הקשר של השיחה נושא רק את מה שנאמר. */
+// deno-lint-ignore no-explicit-any
+async function carryNotes(service: any, agentId: string, from: string, to: string): Promise<void> {
+  const { data } = await service.from("gabriela_live_calls").select("notes").eq("id", from).eq("agent_id", agentId).maybeSingle();
+  if (data?.notes) await service.from("gabriela_live_calls").update({ notes: data.notes }).eq("id", to);
+}
+
 /** מה שהועלה ולא צורף עובר לשיחה הבאה, מכל השיחות של חצי השעה האחרונה שאחרי הסיום האחרון ביוזמת הסוכן/ת:
  *  נותקו, נגמר בהן הזמן, או שהחיבור נכשל (ואז הקבצים כבר עברו לשיחה שלא התחילה). */
 // deno-lint-ignore no-explicit-any
@@ -165,7 +172,7 @@ Deno.serve(async (req: Request) => {
     return json({ error: started.error }, 429);
   }
 
-  const [signed] = await Promise.all([signedUrl(), carryFiles(service, me.id, started.call_id)]);
+  const [signed] = await Promise.all([signedUrl(), carryFiles(service, me.id, started.call_id), resume && started.resumed === true && carryNotes(service, me.id, resume, started.call_id)]);
   if (!signed) {
     await service.rpc("gabriela_live_end", { p_agent_id: me.id, p_call_id: started.call_id, p_reason: "connect_failed" });
     return json({ error: "live_connect_failed" }, 502);

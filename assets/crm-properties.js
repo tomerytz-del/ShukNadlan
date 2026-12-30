@@ -212,7 +212,8 @@ function propertySendParts(p){
   const hood = (allNeighborhoods || []).find(n => n.id === p.neighborhood_id && !n.is_planned);
   const where = [...new Set([hood ? hood.name : p.sales_area, p.city].map(v => String(v || '').trim()).filter(Boolean))].join(', ');
   const price = propPriceMissingHtml(p) ? '' : `${shekel(p.price)} ${propPriceNote(p)}`.trim();
-  return { what: (p.property_type || 'נכס') + rooms + (p.deal_type === 'rent' ? ' להשכרה' : ' למכירה'), where, price };
+  const kind = (p.property_type || 'נכס') + rooms, deal = p.deal_type === 'rent' ? 'להשכרה' : 'למכירה';
+  return { what: `${kind} ${deal}`, kind, deal, where, price };
 }
 function propertySendHead(p){
   const { what, where, price } = propertySendParts(p);
@@ -352,7 +353,8 @@ function propertySendRow(p, c){
    למלא בו טקסט, ולכן: הטקסט מועתק באותה לחיצה, והתמונות עוברות בתפריט השיתוף של
    הטלפון. הפרסום בדפים של שוק נדל״ן הוא מסלול אחר (docs/facebook-auto-publish.md). */
 function propertyPostText(p){
-  const { what, where, price } = propertySendParts(p);
+  const { kind, deal, where, price } = propertySendParts(p);
+  const city = String(p.city || '').trim();
   const lead = String(p.post_text || p.marketing_description || '').trim();
   const size = Number(p.size_sqm) > 0 ? ` · ${Number(p.size_sqm).toLocaleString('he-IL')} מ״ר` : '';
   // חוק המתווכים: שם ומספר רישיון בכל פרסום
@@ -360,7 +362,8 @@ function propertyPostText(p){
   const license = me.license_number ? `רישיון תיווך ${me.license_number}` : '';
   const contact = [[me.display_name, license].filter(Boolean).join(', '), window.currentAgency?.name, me.phone].filter(Boolean).join(' · ');
   // הקישור בלי utm: כאן הוא טקסט שהגולשים קוראים
-  return [lead, lead ? '' : null, where && `📍 ${where}`, `🏠 ${what}${size}`, price && `💰 ${price}`, '',
+  // סוג העסקה קודם לכול: ברשת רואים רק את תחילת הפוסט, עד "עוד"
+  return [`🏠 ${deal}${city ? ` ב${city}` : ''}: ${kind}${size}`, '', lead || null, lead ? '' : null, where && `📍 ${where}`, price && `💰 ${price}`, '',
     contact && `לפרטים: ${contact}`, `👇 כל התמונות והפרטים: ${propertySendUrl(p)}`]
     .filter(line => line === '' || line).join('\n').replace(/[\u2013\u2014]/g, '-');
 }

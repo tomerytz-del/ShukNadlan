@@ -1,5 +1,8 @@
 # מיילי ההתחברות (Supabase Auth) מהדומיין שלנו
 
+> **הופעל ב-29.12.2026** ונבדק: מייל איפוס הסיסמה מגיע מ-`noreply@shuknadlan.co.il`, בעברית,
+> לתיבה הנכנסת ב-Gmail. מה שמתחת ל"למה" מתאר את המצב שלפני.
+>
 > הוראות הגדרה לתומר. **אין כאן קוד**: הכול בדשבורד של Resend, ב-DNS של
 > `shuknadlan.co.il` ובדשבורד של Supabase. נכתב 21.12.2026, שלב 1 סעיף 4 של
 > `docs/onboarding-redesign.md`.
@@ -21,8 +24,9 @@
 
 1. ‏Resend ← **Domains** ← **Add Domain** ← `shuknadlan.co.il`, אזור `eu-west-1`
    (‏Supabase של הפרויקט באירופה; לא חובה, מקצר את הדרך).
-2. ‏Resend מציג רשומות DNS: ‏**MX** ו-**TXT (SPF)** על תת-הדומיין `send`, ו-**TXT (DKIM)**
-   על `resend._domainkey`. מעתיקים אותן **כלשונן** לספק ה-DNS של הדומיין. לא לגעת
+2. ‏Resend מציג רשומות DNS. בדומיין שלנו (29.12.2026): ‏**TXT (DKIM)** על `resend._domainkey`,
+   ‏**CNAME** על `rsend` ו-**CNAME** על `send` (ה-SPF וה-MX מגיעים דרכן). מעתיקים אותן
+   **כלשונן** לספק ה-DNS של הדומיין, שהוא **Netlify** (‏Domains ← `shuknadlan.co.il`). לא לגעת
    ברשומות הקיימות - בעיקר לא ב-TXT של אימות Google Search Console
    (‏`docs/security-headers.md`) ולא ב-MX של הדומיין עצמו, אם יש.
 3. אם אין לדומיין רשומת **DMARC**: ‏TXT על `_dmarc` עם `v=DMARC1; p=none;`. ‏Gmail
@@ -95,6 +99,5 @@
 
 ## אחרי ההגדרה
 
-הנוסחים ב-CRM שאומרים מאיזו כתובת מייל האישור נשלח (`docs/agent-invitations.md`,
-"כשמייל האישור לא מגיע") מצביעים עדיין על `mail.app.supabase.io`. מעדכנים אותם ב-PR
-קטן **אחרי** שהבדיקה עברה, לא לפני.
+הנוסח ב-CRM שאומר מאיזו כתובת מייל האישור נשלח (`CONFIRM_MAIL_HINT` ב-`assets/crm.js`)
+עודכן ל-`noreply@shuknadlan.co.il`. מי שמשנה את ה-Sender email ב-Supabase מעדכן גם אותו.

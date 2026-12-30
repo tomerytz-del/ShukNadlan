@@ -150,7 +150,7 @@ description: שני הבוטים בוואטסאפ של שוק נדל״ן (גבר
 ## שימוש הוגן ב-PROFESSIONAL - המספר פנימי
 
 מ-9.11.2026 ל-`mid` יש שתי תקרות חודשיות של הודעות טקסט וקול (`fairUseLevel` ב-`index.ts`:
-רכה `gabriela_fair_use_monthly` וקשיחה `gabriela_fair_use_hard_monthly` ב-`pricing_config`), ול-`premium` אין. **המספר אינו
+רכה `gabriela_fair_use_monthly` וקשיחה `gabriela_fair_use_hard_monthly` ב-`pricing_config`), ול-`premium` תקרה **יומית** אחת (`gabriela_fair_use_daily_premium`, מ-29.12.2026; לא כותבים "בלי תקרה"). **המספר אינו
 מתפרסם**: הדף אומר "שימוש הוגן", ההודעה בבוט (`FAIR_USE_MSG`) אומרת "תקרת השימוש
 ההוגן" בלי מספר. **אחוזים מותרים**: הודעת 75%, 90% ו-100% (רק למי שחצה/תה את הרכה בתוך שיחה) אחרי התשובה
 (`maybeFairUseNotice`, פעם אחת לסף לחודש דרך `gabriela_fair_use_notices`, הכתיבה
@@ -946,4 +946,5 @@ node --experimental-strip-types scripts/property_import_deal_test.ts  # אם נ�
 השיחה הקולית ב-CRM (`gabriela-live-llm`) מריצה את אותם כלים. כלי כתיבה חדש נכנס ל-`WRITES` ב-`live-actions.ts` (עם הרשימה
 ב-CRM שנטענת אחריו) או נשאר חסום בקול, וכלי קריאה ל-`LIVE_READS`. "כן" נקי שומר בלי מודל, ושדה חדש בתוצאה של כלי נאמר
 רק אם אינו ב-`QUIET` (`savedSentence`): לא מוסיפים לשם שדה שהסוכן/ת צריך/ה לשמוע. מה ששובר בשקט: כלי כתיבה ב-`LIVE_READS` רץ על חצי משפט ופעמיים.
+כלי שקיים רק בשיחה (`CMA_LIVE_TOOLS` ב-`cma-live.ts`: דוח קודם, ושליחת דוח לוואטסאפ של הסוכן/ת) נוסף ליד `OPEN_CARD_TOOL` ולא ל-`TOOLS`, אחרת המטמון של וואטסאפ מתבטל. מחוץ לחלון 24 השעות הדוח לא יוצא בתבנית (Meta דוחה אחרי שכבר נאמר "שלחתי") אלא בכפתור עם הודעה מוכנה, שהוובהוק מזהה לפני המודל (`cma-request.ts`).
 כסף והזמנת צוות אינם בקול. קובץ נקלט רק מהכפתור "קובץ" (`gabriela-live-file`), ואחרי "כן". `docs/gabriela-live-crm-plan.md`, "שמירה בקול".

@@ -464,11 +464,15 @@ on conflict (neighborhood_id, alias_key) do nothing;
 
 ```
 public.agent_market_deals_lookup(p_agent_id, p_city, p_lat, p_lng,
-  p_street, p_house_number, p_radius_m, p_months, p_limit, p_property_type)
+  p_street, p_house_number, p_radius_m, p_months, p_limit, p_property_type,
+  p_neighborhood, p_rooms, p_order)
 public.market_deals_lookup(...)   -- אותה פונקציה, מזהה מה-JWT, לדפדפן
 ```
 
 מיגרציה `20261220090000_market_deals_lookup.sql`.
+
+**היקרות והזולות** (`20280706090000`): ‏`p_order` (‏`price_desc` / `price_asc`) ממיין את כל העסקאות שעונות לפני החיתוך, ו-`p_rooms` הוא
+מספר חדרים מדויק. בלעדיהם חוזרות האחרונות, ומהן אי אפשר לדעת מה היקרות. בחיפוש לפי גוש וחלקה המיון אינו חל.
 
 **אינדקס על הנרמול, לא על העמודה** (4.11.2026, `20271104170000_market_deals_text_key_idx.sql`).
 כל סינון כאן הוא `public.property_text_key(o.city)` ו-`property_text_key(o.street)`,

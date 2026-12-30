@@ -43,7 +43,7 @@
 | הודעות | `whatsapp_messages`, ‏`email_intake_messages` | תוכן הודעות וואטסאפ ומיילים מועברים, מספרי טלפון | גבוהה |
 | יומן ופגישות | `agent_agenda_items`, ‏`agent_agenda_client_*` | שם לקוח/ה, מועד, מיקום | בינונית |
 | חיוב | טבלאות הארנק (`wallet_topups`, ‏`wallet_refunds` ועוד, `docs/wallet-payments.md`) | פרטי חשבונית, סכומים. **פרטי כרטיס אשראי אינם נשמרים** - הסליקה אצל מורנינג | בינונית |
-| אימות | `auth.users`, ‏`auth.sessions`, ‏`wa_login_verifications`, סודות TOTP | מייל, טלפון, זמני כניסה | גבוהה |
+| אימות | `auth.users`, ‏`auth.sessions`, ‏`wa_login_verifications`, `mfa_trusted_devices`, `passkey_trust`, סודות TOTP | מייל, טלפון, זמני כניסה | גבוהה |
 | גולשים | `saved_searches`, ‏`newsletter_subscribers` | מייל/טלפון, העדפות חיפוש | נמוכה-בינונית |
 | נכסים | `properties` | כתובת (פרטיות כתובת: `docs/property-address-privacy.md`); שם בעלים מוסר מטקסט ציבורי (`docs/owner-privacy.md`) | נמוכה |
 
