@@ -104,7 +104,7 @@ export const savesSomething = (tool: string, input: Record<string, unknown>) =>
  * ב-24.12.2026 לקוח אחד נשמר רק בניסיון החמישי. **כלי שנכנס לכאן חייב לעצור ב-dryRun לפני הכתיבה הראשונה**
  * (gabriela_live_test בודק), אחרת הוא שומר בלי אישור.
  */
-export const CHECKED_BEFORE_YES: ReadonlySet<string> = new Set(["create_property", "create_client", "update_client", "create_showcase", "agenda_add", "attach_images", "external_exclusivity_upload", "import_properties_file", "import_leads_file", "cma_send_whatsapp"]);
+export const CHECKED_BEFORE_YES: ReadonlySet<string> = new Set(["create_property", "create_client", "update_client", "create_showcase", "agenda_add", "attach_images", "external_exclusivity_upload", "import_properties_file", "import_leads_file", "cma_send_whatsapp", "prepare_agreement"]);
 
 /** ‏`cards`: מה שנשמר וקישורים לשליחה. עולים למסך גם כשהתשובה נקטעה. */
 export type LiveDone = { result: Record<string, unknown>; cards: ScreenCard[] };
@@ -124,10 +124,32 @@ export const CONFIRM_ACTION_TOOL: Anthropic.Tool = {
 };
 
 /** ביטול סיור: אחריו אי אפשר עוד להודיע למי שכבר תיאם, ולכן זה חלק מהאישור (stage אומר זאת בסיכום). */
-export const confirmedInput = (tool: string, input: Record<string, unknown>) =>
-  tool === "cancel_showing"
-    ? { ...input, confirm: true, notify_targets: input.notify_targets !== false }
-    : tool === "set_property_status" ? { ...input, confirm: true } : input;
+export const confirmedInput = (tool: string, input: Record<string, unknown>): Record<string, unknown> => {
+  if (tool === "cancel_showing") return { ...input, confirm: true, notify_targets: input.notify_targets !== false };
+  if (tool === "set_property_status") return { ...input, confirm: true };
+  // agent.ts עדיין בודק שהאזהרה נאמרה בשאלה שעליה ענו (skipOtpWarned)
+  if (tool === "prepare_agreement" && input.verification === "none") return { ...input, verification_confirmed: true };
+  return input;
+};
+
+const AGREEMENT_SAID: Record<string, string> = {
+  buy: "הזמנת תיווך לקנייה", sell: "הזמנת תיווך למכירה", tenant: "הזמנת תיווך לשכירות", landlord: "הזמנת תיווך להשכרה",
+  exclusive_sell: "הסכם בלעדיות למכירה", exclusive_landlord: "הסכם בלעדיות להשכרה",
+};
+/**
+ * השאלה לפני הסכם בשיחה, עם כל מה שננעל בו. קצרה: שאלה שנקטעה ב"כן" נשאלת שוב מהתחלה.
+ * האזהרה חייבת להישאר בנוסח ש-skipOtpWarned מזהה (gabriela_live_test בודק).
+ */
+export function agreementAskLine(a: { kind: string; who: string[]; places: string[]; pct?: number | null; amount?: number | null; from?: string | null; until?: string | null; notes?: string | null; unverified?: boolean }): string {
+  // כמו שמודפס (commissionText): סכום ליד אחוז הוא מינימום
+  const fee = [a.pct ? `${a.pct} אחוז` : "", a.amount ? `${a.amount.toLocaleString("en-US")} שקל` : ""].filter(Boolean).join(" ולא פחות מ-");
+  // בטופסי השכירות העמלה שמוזנת היא על מכירה, ועל שכירות כתוב בטופס חודש שכירות (agreement-templates.js)
+  const rent = /tenant|landlord/.test(a.kind) ? " במכירה וחודש שכירות בהשכרה" : "";
+  const day = (iso: string) => iso.split("-").reverse().map(Number).join(".");
+  const period = a.from && a.until ? ` מ-${day(a.from)} עד ${day(a.until)}` : "";
+  return (a.unverified ? "בלי קוד אימות קשה יותר להוכיח מי חתם, וכל מי שיקבל את הקישור יראה את ההסכם. " : "") +
+    `להוציא ל${a.who.join(" ו")} ${AGREEMENT_SAID[a.kind] || "הסכם"}${period}, ${a.places.join(", ")}, עמלה ${fee}${rent}${a.notes ? ", עם ההערה שנאמרה" : ""}?`;
+}
 export const confirmedOutbox = (tool: string): OutboxItem[] | undefined => ASKS_BY_BUTTON.has(tool) ? undefined : [];
 
 const words = (s: string) => new Set(s.split(" "));
@@ -213,6 +235,7 @@ const ASKED_AS: [RegExp, ReadonlySet<string>][] = [
   [/^(update_property|update_client)$/, words("לשמור לעדכן לשנות לאשר")],
   [/^agenda_add$/, words("לקבוע לרשום לשמור לאשר")],
   [/^cma_send_whatsapp$/, words("לשלוח לאשר")],
+  [/^prepare_agreement$/, words("להוציא להכין לאשר")],
   [/^agenda_update$/, words("להזיז לדחות לסמן לעדכן לאשר")],
 ];
 const TAKE_DOWN = words("להוריד לסמן להעביר לבטל לאשר");
