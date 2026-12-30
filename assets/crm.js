@@ -2118,11 +2118,12 @@ async function renderMfaSection(){
 
   host.innerHTML =
       ((s.admin || s.manager) ? '<p class="mfa-help" style="margin:0 0 4px">לחשבון עם הרשאת ניהול (מנהל/ת משרד או מנהל/ת פלטפורמה) אימות כניסה הוא חובה, גם בלי להפעיל כאן כלום (חוץ ממכשיר שאומת ונזכר). בכניסה אפשר לעבור בוואטסאפ, ואם הופעלה - גם באפליקציה.</p>' : '')
-    + '<div class="mfa-block" id="mfaWaBlock" style="border-top:0;margin-top:0;padding-top:4px"></div>'
+    // ראשון: זו הפעולה שמחפשים כאן, ובסוף הרשימה לא מצאו אותה (30.12.2026)
+    + '<div class="mfa-block" id="mfaPasskeyBlock" style="border-top:0;margin-top:0;padding-top:4px" hidden></div>'
+    + '<div class="mfa-block" id="mfaWaBlock"></div>'
     + '<div class="mfa-block" id="mfaTotpBlock"></div>'
     + '<div class="mfa-block" id="mfaDevBlock"></div>'
-    + '<div class="mfa-block" id="mfaPhoneLoginBlock"></div>'
-    + '<div class="mfa-block" id="mfaPasskeyBlock" hidden></div>';
+    + '<div class="mfa-block" id="mfaPhoneLoginBlock"></div>';
   renderMfaWaBlock(document.getElementById('mfaWaBlock'), s, fb);
   renderPhoneSigninBlock(document.getElementById('mfaPhoneLoginBlock'), phoneSt, fb);
   renderMfaTotpBlock(document.getElementById('mfaTotpBlock'), s, fb);
@@ -33224,6 +33225,7 @@ const NAV_GROUPS = [
        הלידים יושבות שם וכל הקישורים אליהן (מדריך ההתחלה, המנטור) ממשיכים */
     { acc:'accPrefs',         label:'ההגדרות שלי',       icon:'cog',      tab:'more', section:'account' },
     { acc:'accWallet',        label:'מנוי וארנק',        icon:'wallet',   tab:'more', section:'account' },
+    { acc:'accSecurity',      label:'אימות כניסה וטביעת אצבע', icon:'shield', tab:'more', section:'account' },
     { acc:'accNotifPrefs',    label:'התראות והודעות',    icon:'bell',     tab:'more', section:'work' },
     /* ההודעות שמנהל/ת הפלטפורמה שלח/ה לכל הסוכנים (admin_broadcast) - לקריאה
        חוזרת. docs/admin-command-center.md */
@@ -33231,7 +33233,6 @@ const NAV_GROUPS = [
     { acc:'accReminders',     label:'תזכורות וטיפים',    icon:'clock',    tab:'more', section:'work' },
     { acc:'accWhatsapp',      label:'גבריאלה בוואטסאפ',   icon:'chat',     tab:'more', section:'work' },
     { acc:'accEthics',        label:'הקוד האתי',         icon:'shield',   tab:'more', section:'support' },
-    { acc:'accSecurity',      label:'אימות כניסה',        icon:'shield',   tab:'more', section:'support' },
     /* אחרון, ובכוונה: הדרך החוצה קיימת ואינה מוסתרת, אבל היא גם לא שכנה של
        פעולה שעושים כל יום. */
     { acc:'accCloseAccount',  label:'מחיקת החשבון',      icon:'alert',    tab:'more', section:'support' },
