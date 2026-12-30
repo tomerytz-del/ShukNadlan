@@ -4,7 +4,9 @@
 -- מפתח (mfa_pre_request שומר על ה-Data API ולא עליו). לכן מפתח פוטר רק אחרי אחד מאלה:
 --   1. הופעל מתוך session שכבר אומת (passkey_trust, נקראת מהדף מיד אחרי ההפעלה);
 --   2. נכנסו איתו, ואותו session עבר אימות בוואטסאפ.
--- מכשיר זכור אינו מספיק בשניהם: הוא זמני, ומפתח אינו פג (אותו כלל כמו ב-mfa_device_remember).
+-- "אימות אמיתי" = קוד וואטסאפ בן 6 ספרות (או aal2). מכשיר זכור ושחרור ידני של התמיכה ('manual')
+-- הם זמניים, ומפתח אינו פג, ולכן אינם מאשרים אותו.
+-- "לשכוח את כל המכשירים" מבטל גם את האישורים, ו-mfa_device_trust_days = 0 מכבה גם את הפטור הזה.
 --
 -- כניסה עם מפתח כזה כותבת שורה ב-wa_login_verifications ‏(nonce ‏'passkey:…'), ולכן הגייטים עצמם
 -- (mfa_pre_request, ‏Storage, ‏mfa-gate.ts) לא משתנים. כל כשל = בלי פטור, והכניסה עצמה ממשיכה.
@@ -48,7 +50,11 @@ begin
   on conflict (credential_id) do update set last_session = excluded.last_session
   returning t.trusted_at into v_trusted;
 
-  if v_trusted is not null then
+  -- רק מאמת מובנה במכשיר (טלפון, Windows Hello). מפתח USB עלול להסתפק בנגיעה בלי אצבע או קוד:
+  -- Supabase מבקש userVerification ‏'preferred' ואינו שומר אם האימות נעשה.
+  if v_trusted is not null and public.mfa_device_trust_days() > 0
+     and exists (select 1 from auth.webauthn_credentials c
+                  where c.id = v_creds[1] and c.transports::text like '%"internal"%') then
     insert into public.wa_login_verifications (user_id, session_id, nonce, verified_at)
     values (v_uid, new.session_id, 'passkey:' || left(v_creds[1]::text, 8), now());
   end if;
@@ -96,7 +102,7 @@ begin
   if coalesce(auth.jwt()->>'aal', '') <> 'aal2'
      and not exists (select 1 from public.wa_login_verifications v
                       where v.user_id = v_uid and v.session_id = v_session
-                        and v.verified_at is not null and v.nonce not like 'device:%') then
+                        and v.verified_at is not null and v.nonce ~ '^[0-9]{6}$') then
     return false;
   end if;
   insert into public.passkey_trust as t (credential_id, user_id, trusted_at)
@@ -174,11 +180,36 @@ $$;
 revoke all on function public.mfa_device_remember() from public, anon, authenticated;
 grant execute on function public.mfa_device_remember() to authenticated;
 
+-- הכפתור מבטיח "בכניסה הבאה מכל מכשיר יידרש אימות מחדש": גם ממי שנכנס/ת באצבע. המפתחות עצמם
+-- נשארים, ורק האישור מתאפס. הגוף מ-20271121150000 ועוד שורה.
+create or replace function public.mfa_devices_forget()
+returns integer
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_n integer;
+begin
+  if auth.uid() is null then
+    raise exception 'unauthorized' using errcode = '42501';
+  end if;
+  delete from passkey_trust where user_id = auth.uid();
+  delete from mfa_trusted_devices where user_id = auth.uid();
+  get diagnostics v_n = row_count;
+  return v_n;
+end;
+$$;
+
+revoke all on function public.mfa_devices_forget() from public, anon, authenticated;
+grant execute on function public.mfa_devices_forget() to authenticated;
+
 drop trigger if exists passkey_trust_on_verified on public.wa_login_verifications;
 create trigger passkey_trust_on_verified
   after insert or update of verified_at on public.wa_login_verifications
   for each row
-  when (new.verified_at is not null and new.nonce not like 'device:%' and new.nonce not like 'passkey:%')
+  when (new.verified_at is not null and new.nonce ~ '^[0-9]{6}$')
   execute function public.passkey_trust_on_verified();
 
 do $$
@@ -207,7 +238,7 @@ begin
                   where s.user_id = c.user_id and a.authentication_method = 'passkey'
                     and s.created_at > c.created_at
                     and v.verified_at is not null
-                    and v.nonce not like 'device:%' and v.nonce not like 'passkey:%')
+                    and v.nonce ~ '^[0-9]{6}$')
   on conflict (credential_id) do nothing;
 end;
 $$;

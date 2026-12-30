@@ -18,7 +18,8 @@ A, B = base.USER_A, base.USER_B
 
 AUTH = """
 create table auth.webauthn_credentials (id uuid primary key, user_id uuid not null references auth.users(id) on delete cascade,
-  created_at timestamptz not null default now(), last_used_at timestamptz);
+  created_at timestamptz not null default now(), last_used_at timestamptz,
+  transports jsonb not null default '["hybrid", "internal"]');
 create table auth.mfa_amr_claims (id uuid primary key default gen_random_uuid(),
   session_id uuid not null references auth.sessions(id) on delete cascade, authentication_method text not null);
 alter table auth.sessions add created_at timestamptz not null default now();
@@ -109,6 +110,10 @@ def main():
     verify(A, dev_s, "device:abc")
     check("גם לא בהפעלה", trust(A, dev_s, evil), "f")
 
+    man = login(A, evil)
+    verify(A, man, "manual")
+    check("שחרור ידני של התמיכה אינו מאשר מפתח", verified(login(A, evil)) + trust(A, man, evil), "0f")
+
     sid = login(B, old_b)
     verify(B, sid)
     check("אימות אחד בוואטסאפ מאשר את המפתח", verified(login(B, old_b)), 1)
@@ -120,10 +125,17 @@ def main():
     check("והכניסה הראשונה כבר פטורה", verified(login(A, new)), 1)
     check("aal2 (אפליקציית אימות) מספיק", trust(A, login(A), key(A), "aal2"), "t")
     check("לא מפתח של אחר/ת", trust(A, ok, key(B)), "f")
+    usb = key(A)
+    psql(f"update auth.webauthn_credentials set transports = '[\"usb\"]' where id = '{usb}'")
+    trust(A, ok, usb)
+    check("מפתח USB אינו פוטר, גם כשאושר", verified(login(A, usb)), 0)
     old = key(A)
     psql(f"update auth.webauthn_credentials set created_at = now() - interval '1 hour' where id = '{old}'")
     check("לא מפתח ישן", trust(A, ok, old), "f")
 
+    psql("update pricing_config set value = 0 where key = 'mfa_device_trust_days'")
+    check("מתג 0 מכבה גם את הפטור הזה", verified(login(A, new)), 0)
+    psql("update pricing_config set value = 30 where key = 'mfa_device_trust_days'")
     both = login(A, new, extra=f"update auth.webauthn_credentials set last_used_at = now() where id = '{evil}';")
     check("שני מפתחות באותה טרנזקציה: אין פטור", verified(both), 0)
     pk = login(A, new)
@@ -131,6 +143,9 @@ def main():
           call(A, pk, "select mfa_device_remember()->>'reason'"), "not_verified")
     check("ואימות בוואטסאפ כן", call(A, ok, "select mfa_device_remember()->>'token' is not null"), "t")
     check("כניסה עם סיסמה אינה נפטרת", verified(login(A)), 0)
+    call(B, login(B, old_b), "select mfa_devices_forget()")
+    check("לשכוח את כל המכשירים מבטל את האישור", verified(login(B, old_b)), 0)
+    check("רק של אותו חשבון", verified(login(A, new)), 1)
     as_auth(f"delete from auth.webauthn_credentials where id = '{new}'")
     check("מפתח שהוסר אינו מאושר שוב", trust(A, ok, new), "f")
 
