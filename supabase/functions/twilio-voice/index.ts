@@ -2084,7 +2084,10 @@ async function csmClick2Call(req: Request): Promise<Response> {
   if (!res.ok) {
     csmC2cLast.delete(staff.id);
     if (createdProspect) await supabase.from("csm_prospects").delete().eq("id", prospectId);
-    console.error("csm click2call failed", res.status, (await res.text()).slice(0, 300));
+    const detail = await res.text();
+    console.error("csm click2call failed", res.status, detail.slice(0, 300));
+    // ‏21211 / 21214 / 21217: ‏To אינו מספר תקין, כלומר הנייד שהיא שמרה בהגדרות - והיא מתקנת לבד
+    if (/"code"\s*:\s*2121[147]\b/.test(detail)) return corsJson({ error: "staff_phone_invalid" }, 400);
     // ‏To, From ו-Url הם תמיד שלנו (הנייד של אשת הצוות והקו), ולא היעד. לכן סירוב 4xx (21216 - חשד
     // להונאה, חשבון מושעה, טוקן שגוי) חוזר בכל חיוג; רק עומס או תקלה ב-Twilio שווים ניסיון חוזר
     const retryable = res.status === 429 || res.status >= 500;
