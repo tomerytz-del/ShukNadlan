@@ -1,0 +1,27 @@
+name: ייבוא עסקאות מקובץ
+
+
+on:
+  pull_request:
+    paths:
+      - "assets/crm-deals-file.js"
+      - "scripts/deals_file_test.mjs"
+      - ".github/workflows/deals_file.yml"
+  push:
+    branches: [main]
+    paths:
+      - "assets/crm-deals-file.js"
+      - "scripts/deals_file_test.mjs"
+      - ".github/workflows/deals_file.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: פענוח והתאמה
+        run: node --test scripts/deals_file_test.mjs

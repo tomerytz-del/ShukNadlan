@@ -80,6 +80,8 @@
     budget: [['assets/crm-budget.js', '']],
     adsSpend: [['assets/crm-ads-spend.js', '']],
     hoodDrafts: [['assets/crm-hood-drafts.js', '']],
+    /* ייבוא עסקאות מקובץ Govmap: נטען כשפותחים את "יישובים לעסקאות" */
+    dealsFile: [['assets/crm-deals-file.js', '']],
     import: [['assets/property-import-core.js', '']],
     cma: [['assets/cma-render.js', '']],
     air: [['assets/air-living.js', '']],
@@ -629,7 +631,7 @@
   /* מסכי מנהל/ת הפלטפורמה: סוכן/ת רגיל/ה אינו פותח אותם לעולם, ולכן אינם נטענים
      ברקע (11.11.2026). מי שהוא מנהל/ת פלטפורמה מקבל/ת אותם דרך crmArmAdminSections
      אחרי שהדשבורד נטען, ופתיחה ישירה (crmNeed, ‏?goto=) לא הושפעה. */
-  var ADMIN_ONLY = ['csm', 'adminInbox', 'adminAgency', 'command', 'growth', 'budget', 'adsSpend', 'hoodDrafts'];
+  var ADMIN_ONLY = ['csm', 'adminInbox', 'adminAgency', 'command', 'growth', 'budget', 'adsSpend', 'hoodDrafts', 'dealsFile'];
   function crmArmSections() {
     if (crmArmSections.armed) return;
     crmArmSections.armed = true;
