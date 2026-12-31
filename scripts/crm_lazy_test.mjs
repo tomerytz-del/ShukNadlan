@@ -40,7 +40,7 @@ const SECTION_SRC = [
   'crm-team-dashboard.js', 'crm-showcase.js', 'crm-teams.js', 'crm-home.js',
   'crm-onboarding.js', 'crm-csm.js',
   'crm-admin-inbox.js', 'crm-gabriela-gaps.js', 'crm-admin-agency.js', 'crm-command-center.js', 'crm-growth.js',
-  'crm-budget.js', 'crm-ads-spend.js', 'crm-hood-drafts.js',
+  'crm-budget.js', 'crm-ads-spend.js', 'crm-hood-drafts.js', 'crm-deals-file.js',
   'property-import-core.js', 'cma-render.js', 'air-living.js',
   'passkey.js',
   'leaflet.js', 'map-tiles.js', 'govmap.js', 'agreement-doc.js', 'open-house.js',
