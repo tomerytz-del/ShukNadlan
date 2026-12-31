@@ -15306,8 +15306,8 @@ function photoAiHooks(slot){
   return PHOTO_AI_KINDS.map(k => {
     // תמונה שכבר נוצרה ב-AI נושאת כיתוב צרוב; פעולה שנייה עליה הייתה צורבת כיתוב
     // שני על הראשון. מזוהה רק עד שמירת הנכס (אחריה הסלוט הוא כתובת בלבד).
-    const blocked = ()=> !elite ? `${k.name} זמין במסלול Elite. אפשר לשדרג בעמוד המסלולים.`
-      : slot.aiMade ? 'התמונה הזו כבר עובדה ב-AI. הריצו את הפעולה על התמונה המקורית.'
+    const blocked = (aiMade)=> !elite ? `${k.name} זמין במסלול Elite. אפשר לשדרג בעמוד המסלולים.`
+      : aiMade ? 'התמונה הזו כבר עובדה ב-AI. כדי להריץ שוב: "עריכה", ואז "חזרה למקור".'
       : '';
     return {
       kind: k.kind,
@@ -15333,9 +15333,8 @@ function photoAiHooks(slot){
       // ההחלפה עצמה נעשית ב-openPhotoEdit, במסלול של כל עריכה: שם נשמר המקור
       accept: (canvas, editId)=>{
         photoAiStamp(canvas, k.stamp);
-        // מדידה בלבד, ולא מעכבת: כמה מהתוצאות היו טובות מספיק כדי להיכנס לגלריה
+        // מדידה בלבד, ולא מעכבת: כמה מהתוצאות היו טובות מספיק כדי להחליף את התמונה
         if (editId) edgeCall(url, { action:'accepted', id: editId, agent_id: currentAgent.id }).catch(()=>{});
-        return 'התמונה הוחלפה. כדי לעדכן את המודעה צריך לשמור את הנכס.';
       },
     };
   });
@@ -15348,7 +15347,7 @@ async function openPhotoEdit(index, aiKind){
   const ai = photoAiHooks(slot);
   // פעולה חסומה (מסלול, תמונה שכבר עובדה) עונה מיד, בלי להוריד את התמונה ולפתוח עורך
   const start = aiKind && ai.find(a => a.kind === aiKind);
-  const why = start && start.blocked();
+  const why = start && start.blocked(slot.aiMade);
   if (why){ start.clicked(true); showToast(why, 6000); return; }
   if (!(await photoEditorReady())){ showToast('עורך התמונות לא נטען. נסו שוב בעוד רגע'); return; }
   try{
@@ -15363,18 +15362,19 @@ async function openPhotoEdit(index, aiKind){
     // קובץ מקור באחסון = התמונה כבר שופרה או נערכה
     const enhanced = photoEnhOn(slot) || !!slot.autoDone || !!fetchedOrig;
     photoEditorLog('open', aiKind ? 'menu' : 'editor');
-    const out = await PhotoEditor.open({ blob: current, original, enhanced, type: IMAGE_TYPE_EXTERNAL, ai, startAi: aiKind });
+    const out = await PhotoEditor.open({ blob: current, original, enhanced,
+      aiMade: slot.aiMade, originalAiMade: slot.aiMade && !slot.origBlob, type: IMAGE_TYPE_EXTERNAL, ai, startAi: aiKind });
     // לפי הסלוט ולא לפי המיקום: העלאה או מחיקה בינתיים מזיזות את הסדר
     index = imageSlots.indexOf(slot);
     if (!out || index === -1) return;
-    if (out.note) showToast(out.note, 6000);
+    if (out.ai) showToast('התמונה הוחלפה. כדי לעדכן את המודעה צריך לשמור את הנכס.', 6000);
     // אחרי טשטוש או חיתוך לא שומרים מקור, והקובץ הקודם יורד מהאחסון אחרי
     // השמירה: מי שהסתיר/ה לוחית רישוי או חתך/ה אדם מהשוליים לא רוצה שהגרסה
     // המלאה תישאר בכתובת ציבורית
     const hides = out.blurred || out.cropped;
     const oldPath = hides && slot.url ? storagePathFromPublicUrl(slot.url) : null;
     if (oldPath) photoPurge.push(oldPath, photoOrigPath(oldPath));
-    slot.aiMade = !!out.ai || (!!slot.aiMade && !(out.restored && slot.origBlob));
+    slot.aiMade = out.aiMade;
     slot.origBlob = hides ? null : original;
     slot.autoDone = out.autoDone;
     delete slot.enhBlob;
