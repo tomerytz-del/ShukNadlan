@@ -15257,18 +15257,16 @@ function purgeReplacedPhotos(keptUrls){
 
 /* ---------- ניקוי ריהוט ב-AI (property-photo-ai, docs/photo-editor.md) ----------
    Elite בלבד, עם תקרה יומית - שניהם נאכפים במסד (photo_ai_begin); כאן רק
-   מציגים "Elite" על הכפתור. התוצאה היא תמונה נוספת ליד המקורית, אחרי שהסוכן/ת
-   ראה/תה אותה מול התמונה שלפני, והכיתוב נצרב בתמונה עצמה (מוצנע, שמאל למטה) כדי שיישאר איתה
+   מציגים "Elite" על הכפתור. אחרי שהסוכן/ת ראה/תה את התוצאה מול התמונה שלפני היא
+   מחליפה אותה (הצילום נשמר כקובץ מקור), והכיתוב נצרב בתמונה עצמה (מוצנע, שמאל למטה) כדי שיישאר איתה
    בכל מקום שאליו היא מגיעה (דף הנכס, מיניסייט, שיתוף). */
 const PHOTO_AI_KINDS = [
   { kind:'declutter', label:'🪄 נקה ריהוט', name:'ניקוי ריהוט', stamp:'הריהוט הוסר דיגיטלית',
     waiting:'מנקים את הריהוט מהתמונה. זה לוקח עד חצי דקה...',
-    check:'קירות, ריצוף, חלונות ודלתות', full:'את החדר הריק',
-    done:'החדר הריק נוסף לגלריה, ליד התמונה המקורית. הוא יישמר עם שמירת הנכס.' },
+    check:'קירות, ריצוף, חלונות ודלתות' },
   { kind:'tidy', label:'🧹 סדר את הבית', name:'סידור הבית', stamp:'התמונה סודרה דיגיטלית',
     waiting:'מסדרים את החדר בתמונה. זה לוקח עד חצי דקה...',
-    check:'הרהיטים, הקירות, הריצוף והחלונות', full:'את התמונה המסודרת',
-    done:'התמונה המסודרת נוספה לגלריה, ליד התמונה המקורית. היא תישמר עם שמירת הנכס.' },
+    check:'הרהיטים, הקירות, הריצוף והחלונות' },
 ];
 
 function photoAiStamp(canvas, text){
@@ -15310,14 +15308,13 @@ function photoAiHooks(slot){
     // שני על הראשון. מזוהה רק עד שמירת הנכס (אחריה הסלוט הוא כתובת בלבד).
     const blocked = ()=> !elite ? `${k.name} זמין במסלול Elite. אפשר לשדרג בעמוד המסלולים.`
       : slot.aiMade ? 'התמונה הזו כבר עובדה ב-AI. הריצו את הפעולה על התמונה המקורית.'
-      : imageSlots.length >= MAX_IMAGES ? `הגלריה מלאה (${MAX_IMAGES} תמונות). הסירו תמונה כדי להוסיף ${k.full}.`
       : '';
     return {
       kind: k.kind,
       label: k.label,
       badge: elite ? '' : 'Elite',
       waiting: k.waiting,
-      note: `לפני ההוספה בדקו שהחדר נשאר זהה: ${k.check}. התמונה תתווסף לגלריה ליד המקורית, עם הכיתוב "${k.stamp}".`,
+      note: `לפני האישור בדקו שהחדר נשאר זהה: ${k.check}. התמונה תישא את הכיתוב "${k.stamp}".`,
       blocked,
       clicked: (auto)=> photoEditorLog('ai_' + k.kind, auto ? 'menu' : 'editor'),
       run: async (blob)=>{
@@ -15333,24 +15330,12 @@ function photoAiHooks(slot){
         // המזהה נוסע עם התוצאה עצמה: תשובה מאוחרת של בקשה שננטשה לא מחליפה אותו
         return { blob: new Blob([bytes], { type: data.mime || 'image/png' }), token: data.id || null };
       },
-      accept: async (canvas, editId)=>{
-        const at = imageSlots.indexOf(slot);
-        const why = blocked();
-        if (at === -1 || why) throw photoAiError(why || 'התמונה לא נוספה. נסו שוב.');
+      // ההחלפה עצמה נעשית ב-openPhotoEdit, במסלול של כל עריכה: שם נשמר המקור
+      accept: (canvas, editId)=>{
         photoAiStamp(canvas, k.stamp);
-        const stamped = await canvasToImageBlob(canvas, 0.88, IMAGE_TYPE_EXTERNAL);
-        const added = { aiMade:true };
-        setSlotBlob(added, stamped);
-        imageSlots.splice(at + 1, 0, added);
-        if (imageZoom) imageZoom.slot = added;   // התצוגה המוגדלת עוברת לתוצאה
-        // הבחירה המרובה שמורה לפי מיקום: מה שאחרי התמונה החדשה זז באחד
-        const picked = [...imagePicked].map(i => i > at ? i + 1 : i);
-        imagePicked.clear();
-        picked.forEach(i => imagePicked.add(i));
-        renderImagePreview();
         // מדידה בלבד, ולא מעכבת: כמה מהתוצאות היו טובות מספיק כדי להיכנס לגלריה
         if (editId) edgeCall(url, { action:'accepted', id: editId, agent_id: currentAgent.id }).catch(()=>{});
-        return k.done;
+        return 'התמונה הוחלפה. כדי לעדכן את המודעה צריך לשמור את הנכס.';
       },
     };
   });
@@ -15361,7 +15346,7 @@ async function openPhotoEdit(index, aiKind){
   const slot = imageSlots[index];
   if (!slot) return;
   const ai = photoAiHooks(slot);
-  // פעולה חסומה (מסלול, גלריה מלאה) עונה מיד, בלי להוריד את התמונה ולפתוח עורך
+  // פעולה חסומה (מסלול, תמונה שכבר עובדה) עונה מיד, בלי להוריד את התמונה ולפתוח עורך
   const start = aiKind && ai.find(a => a.kind === aiKind);
   const why = start && start.blocked();
   if (why){ start.clicked(true); showToast(why, 6000); return; }
@@ -15379,15 +15364,17 @@ async function openPhotoEdit(index, aiKind){
     const enhanced = photoEnhOn(slot) || !!slot.autoDone || !!fetchedOrig;
     photoEditorLog('open', aiKind ? 'menu' : 'editor');
     const out = await PhotoEditor.open({ blob: current, original, enhanced, type: IMAGE_TYPE_EXTERNAL, ai, startAi: aiKind });
-    // לפי הסלוט ולא לפי המיקום: ניקוי ריהוט מוסיף תמונה ליד, והסדר יכול לזוז
+    // לפי הסלוט ולא לפי המיקום: העלאה או מחיקה בינתיים מזיזות את הסדר
     index = imageSlots.indexOf(slot);
     if (!out || index === -1) return;
+    if (out.note) showToast(out.note, 6000);
     // אחרי טשטוש או חיתוך לא שומרים מקור, והקובץ הקודם יורד מהאחסון אחרי
     // השמירה: מי שהסתיר/ה לוחית רישוי או חתך/ה אדם מהשוליים לא רוצה שהגרסה
     // המלאה תישאר בכתובת ציבורית
     const hides = out.blurred || out.cropped;
     const oldPath = hides && slot.url ? storagePathFromPublicUrl(slot.url) : null;
     if (oldPath) photoPurge.push(oldPath, photoOrigPath(oldPath));
+    slot.aiMade = !!out.ai || (!!slot.aiMade && !(out.restored && slot.origBlob));
     slot.origBlob = hides ? null : original;
     slot.autoDone = out.autoDone;
     delete slot.enhBlob;
@@ -15435,9 +15422,9 @@ function renderImagePreview(){
    הקשה על תמונה בגלריה פותחת אותה בגדול, עם מעבר בין התמונות ואותן פעולות של
    תפריט ⋮. התצוגה עוקבת אחרי הסלוט ולא אחרי המיקום, ומתרעננת מ-renderImagePreview:
    כל שינוי בגלריה (עריכה, מחיקה, "ראשית", העלאה שמסתיימת ברקע) עובר שם ממילא.
-   תוצאת AI שנוספה לגלריה הופכת לסלוט המוצג (accept ב-photoAiHooks), כדי לראות
-   אותה בגדול. לתצוגה רשומת היסטוריה משלה, כמו לחלון ה-QR: "חזרה" בטלפון סוגר
-   אותה ולא את הטופס שמתחתיה. */
+   תוצאת AI מחליפה את התמונה של אותו סלוט, ולכן היא מוצגת מיד בגדול. לתצוגה
+   רשומת היסטוריה משלה, כמו לחלון ה-QR: "חזרה" בטלפון סוגר אותה ולא את הטופס
+   שמתחתיה. */
 let imageZoom = null;   // { el, slot, index, sync }
 let imageZoomHistory = false;
 let imageZoomBackPending = false;   // סגירה ב-✕ קראה ל-history.back(), וה-popstate שלה עוד בדרך

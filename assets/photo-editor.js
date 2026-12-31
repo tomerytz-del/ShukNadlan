@@ -272,15 +272,15 @@
   /* opts: { blob, original, enhanced, type, quality, ai, startAi }.
      startAi (לא חובה): ה-kind של פעולה מ-ai שרצה מיד עם הפתיחה.
      ai (לא חובה): פעולה אחת או מערך של { kind, label, badge, waiting, note,
-     blocked(), clicked(auto), run(blob), accept(canvas, token) }. run מחזירה Blob, או
-     { blob, token } כשהקורא רוצה לקבל ב-accept מזהה של אותה תוצאה. כל אחת היא כפתור משלה:
+     blocked(), clicked(auto), run(blob), accept(canvas, token) }.
+     run מחזירה Blob, או { blob, token } כשהקורא רוצה לקבל אחר כך מזהה של אותה תוצאה. כל אחת היא כפתור משלה:
      פעולת AI שמחזירה תמונה חדשה (ניקוי ריהוט, סידור הבית). העורך שולח את התמונה כמו
      שהיא מוצגת, מראה את התוצאה מול התמונה שלפני, ורק אחרי אישור קורא
-     ל-accept. התמונה שנערכת אינה משתנה: התוצאה היא תמונה נוספת, והקורא
-     מחליט איפה היא נכנסת. blocked() מחזירה טקסט שמוצג במקום להריץ (מסלול,
-     גלריה מלאה), או ריק.
-     מחזיר Promise ל-{ blob, blurred, cropped, autoDone } או ל-null כשסגרו בלי
-     לשמור. blurred / cropped אומרים לקורא לא לשמור את המקור ולמחוק את הקובץ
+     ל-accept, שמחזירה הודעה לסוכן/ת. התוצאה מחליפה את התמונה: העורך נסגר ומחזיר
+     אותה כמו כל עריכה, עם ai:true וההודעה ב-note. blocked() מחזירה טקסט שמוצג
+     במקום להריץ (מסלול), או ריק.
+     מחזיר Promise ל-{ blob, blurred, cropped, autoDone, restored, ai, note } או ל-null
+     כשסגרו בלי לשמור. blurred / cropped אומרים לקורא לא לשמור את המקור ולמחוק את הקובץ
      הקודם: מי שטשטש/ה לוחית רישוי או חתך/ה אדם מהשוליים לא רוצה שהגרסה
      המלאה תישאר באחסון. enhanced / autoDone: השיפור האוטומטי חל פעם אחת,
      אחרת לחיצות חוזרות עוברות את התקרות שלו. */
@@ -325,7 +325,7 @@
                 '<button type="button" data-act="aiPeek">החזיקו לתמונה שלפני</button>' +
                 '<span class="pe-gap"></span>' +
                 '<button type="button" data-act="aiDrop">ביטול</button>' +
-                '<button type="button" class="pe-save" data-act="aiKeep">הוספה לגלריה</button>' +
+                '<button type="button" class="pe-save" data-act="aiKeep">החלפת התמונה</button>' +
               '</div>' +
             '</div>' +
             '<div class="pe-sliders">' +
@@ -448,7 +448,7 @@
         function setBase(next, keepUndo) {
           if (next === st.base) return;
           if (!keepUndo) {
-            st.undo.push({ base: st.base, blurred: st.blurred, cropped: st.cropped, autoDone: st.autoDone });
+            st.undo.push({ base: st.base, blurred: st.blurred, cropped: st.cropped, autoDone: st.autoDone, restored: st.restored });
             if (st.undo.length > 6) st.undo.shift();
           }
           st.base = next;
@@ -477,6 +477,11 @@
           hint.textContent = HINTS[st.mode];
           stage.style.cursor = st.mode === 'idle' ? '' : 'crosshair';
           draw();
+        }
+        // אין מה לשמור: בלי הבדיקה "שמירה" הייתה מקודדת ומעלה מחדש תמונה זהה
+        function untouched() { return !st.undo.length && !st.adj.angle && !st.adj.bright && !st.adj.contrast; }
+        function result(blob) {
+          return { blob: blob, blurred: st.blurred, cropped: st.cropped, autoDone: st.autoDone, restored: st.restored };
         }
         function exitMode() { if (st.mode !== 'idle') setMode(st.mode); }
 
@@ -640,12 +645,17 @@
             var kept = review;
             st.busy = true;
             Promise.resolve().then(function () { return kept.ai.accept(kept.canvas, kept.token); }).then(function (msg) {
+              return canvasToBlob(kept.canvas, type, quality).then(function (blob) {
+                var out = result(blob);
+                out.ai = true;
+                out.note = msg;
+                close(out);
+              });
+            }).catch(function () {
+              st.busy = false;
               setReview(null);
-              hint.textContent = msg || 'התמונה נוספה לגלריה.';
-            }).catch(function (err) {
-              setReview(null);
-              hint.textContent = (err && err.userMessage) || 'התמונה לא נוספה. נסו שוב.';
-            }).then(function () { st.busy = false; });
+              hint.textContent = 'התמונה לא הוחלפה. נסו שוב.';
+            });
             return;
           }
           if (act === 'crop' || act === 'blur') return setMode(act);
@@ -679,7 +689,7 @@
             var prev = st.undo.pop();
             if (!prev) return;
             setBase(prev.base, true);
-            st.blurred = prev.blurred; st.cropped = prev.cropped; st.autoDone = prev.autoDone;
+            st.blurred = prev.blurred; st.cropped = prev.cropped; st.autoDone = prev.autoDone; st.restored = prev.restored;
             resetSliders();
             return clearSel();
           }
@@ -688,6 +698,7 @@
             origCanvas().then(function (c) {
               setBase(copyCanvas(c));
               st.blurred = st.cropped = st.autoDone = false;
+              st.restored = true;
               resetSliders();
               exitMode();
               hint.textContent = 'חזרנו לתמונה המקורית.';
@@ -698,10 +709,11 @@
             return;
           }
           if (act === 'save') {
+            if (untouched()) return close(null);
             st.busy = true;
             el.disabled = true;
             canvasToBlob(renderAdjusted(st.base, st.adj), type, quality).then(function (blob) {
-              close({ blob: blob, blurred: st.blurred, cropped: st.cropped, autoDone: st.autoDone });
+              close(result(blob));
             }).catch(function () {
               st.busy = false; el.disabled = false;
               hint.textContent = 'השמירה נכשלה. נסו שוב.';
