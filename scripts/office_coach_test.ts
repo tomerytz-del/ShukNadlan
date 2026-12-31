@@ -778,6 +778,9 @@ for (const kind of ["agent", "team", "office"] as const) {
       && !/הודעה מ/.test(csmOutreachText("עופרי", "היי", csmLinkFor("pricing"), true)));
   // עצה מהמנטור: שורה קבועה לכל סוג, זהה בוואטסאפ ובפעמון; והעצה היומית
   const csmJs = root("assets/crm-csm.js");
+  check("חיוג: סירוב של Twilio מקבל הודעה משלו בגבריאלה ובאזור, ולא \"לנסות שוב\"",
+    src("twilio-voice/index.ts").includes('"line_blocked"') && /line_blocked: "[^"]*לא יעזרו/.test(toolsSrc)
+      && /line_blocked:'[^']*לא יעזור/.test(csmJs));
   const jsTips = /const CSM_NOTIF_TIP = \{([\s\S]*?)\n\};/.exec(csmJs)?.[1] || "";
   check("עצה מהמנטור: אותו נוסח בפעמון (crm-csm.js) ובוואטסאפ (csm-tips.ts), בלי מקף ארוך ובלי אחוזים",
     Object.entries(CSM_KIND_TIPS).every(([k, t]) => jsTips.includes(`${k}: '${t.replace(/'/g, "\\'")}'`))
