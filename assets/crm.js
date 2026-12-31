@@ -2109,12 +2109,9 @@ async function renderMfaSection(){
   // כניסה עם טביעת אצבע (docs/passkey-login.md). מפתח שאומת פעם אחת פוטר גם מהאימות.
   // נטענת לפני הציור, כי היא ראשונה במקטע והופעה מאוחרת שלה מזיזה כפתור מתחת לאצבע
   const passkeyBlock = document.createElement('div');
-  passkeyBlock.className = 'mfa-block';
-  passkeyBlock.style.cssText = 'border-top:0;margin-top:0;padding-top:4px';
+  passkeyBlock.className = 'sec-list sec-passkey';
   passkeyBlock.hidden = true;
-  const passkeyReady = crmNeed('passkey').then(()=> window.ShukPasskey && ShukPasskey.mountManage({
-    sb, host: passkeyBlock, titleClass: 'mfa-block-h',
-  })).catch((err)=> console.warn('passkey block failed', err));
+  const passkeyReady = crmNeed('passkey').then(()=> window.ShukPasskey && ShukPasskey.mountManage({ sb, host: passkeyBlock })).catch((err)=> console.warn('passkey block failed', err));
   let s;
   try { s = await mfaStatus(); }
   catch(err){
@@ -2126,14 +2123,11 @@ async function renderMfaSection(){
   accSetCount('accSecurity', s.required ? 'אימות פעיל' : 'אימות כבוי');
 
   await Promise.race([passkeyReady, new Promise(done => setTimeout(done, 1500))]);
-  host.innerHTML =
-      ((s.admin || s.manager) ? '<p class="mfa-help" style="margin:0 0 4px">לחשבון עם הרשאת ניהול (מנהל/ת משרד או מנהל/ת פלטפורמה) אימות כניסה הוא חובה, גם בלי להפעיל כאן כלום (חוץ ממכשיר שאומת ונזכר, או כניסה בטביעת אצבע שכבר אומתה פעם אחת). בכניסה אפשר לעבור בוואטסאפ, ואם הופעלה - גם באפליקציה.</p>' : '')
-    + '<div class="mfa-block" id="mfaWaBlock"></div>'
-    + '<div class="mfa-block" id="mfaTotpBlock"></div>'
-    + '<div class="mfa-block" id="mfaDevBlock"></div>'
-    + '<div class="mfa-block" id="mfaPhoneLoginBlock"></div>';
+  host.innerHTML = '<p class="sec-h">עוד אפשרויות</p><div class="sec-list">'
+    + ['mfaWaBlock', 'mfaTotpBlock', 'mfaPhoneLoginBlock', 'mfaDevBlock'].map(id => '<div class="sec-item" id="' + id + '"></div>').join('')
+    + '</div>';
   // ראשון: זו הפעולה שמחפשים כאן, ובסוף הרשימה לא מצאו אותה (30.12.2026)
-  document.getElementById('mfaWaBlock').before(passkeyBlock);
+  host.prepend(passkeyBlock);
   renderMfaWaBlock(document.getElementById('mfaWaBlock'), s, fb);
   renderPhoneSigninBlock(document.getElementById('mfaPhoneLoginBlock'), phoneSt, fb);
   renderMfaTotpBlock(document.getElementById('mfaTotpBlock'), s, fb);
@@ -2223,37 +2217,54 @@ function mountAccountEmail(host, onDone){
   });
 }
 
+/* שורה אחת במסך: שם, משפט קצר, מצב ופעולה אחת. הסברים וסיכונים נאמרים ברגע הפעולה
+   (confirm), ולא כפסקאות על המסך (30.12.2026). ‏more: המקום של שלבי ההפעלה, מתחת לשורה. */
+function secRow(box, { name, sub, on, act }){
+  box.innerHTML = '<div class="sec-row"><div class="sec-txt"><b>' + escapeHtml(name) + '</b><small>' + escapeHtml(sub) + '</small></div>'
+    + (on === undefined ? '' : '<span class="sec-pill' + (on ? ' is-on' : '') + '">' + (on ? 'פעיל' : 'כבוי') + '</span>')
+    + (act ? '<button type="button" class="sec-act" aria-label="' + escapeHtml(act + ' - ' + name) + '">' + escapeHtml(act) + '</button>' : '')
+    + '</div><div class="sec-more"></div>';
+  return { btn: box.querySelector('.sec-act'), more: box.querySelector('.sec-more') };
+}
+function secFail(fb, text, btn){
+  fb.style.color = 'var(--brick)';
+  fb.textContent = text;
+  btn.disabled = false;
+}
+
 /* ---- וואטסאפ ---- */
 function renderMfaWaBlock(box, s, fb){
+  const name = 'אימות בוואטסאפ';
+  // אצל מנהלים האימות חובה גם בלי הפעלה (mfa_status.required), ולכן אין מה להפעיל או לכבות
+  if (s.admin && !s.has_phone){
+    secRow(box, { name, sub: PHONE_SIGNIN_BLOCKS.no_phone, on: false });
+    return;
+  }
+  if (s.admin || s.manager){
+    secRow(box, { name, sub: 'חובה למנהלים', on: true });
+    return;
+  }
+  const { btn, more } = secRow(box, { name, sub: 'הודעה אחת בכניסה חדשה', on: s.enabled, act: s.enabled ? 'כיבוי' : 'הפעלה' });
   if (!s.enabled){
-    box.innerHTML = '<p class="mfa-block-h">💬 הודעה בוואטסאפ</p>'
-                  + '<p class="mfa-help" style="margin:0 0 8px;text-align:right">בכל כניסה: כפתור שפותח הודעה מוכנה לגבריאלה, שולחים וחוזרים. ההפעלה עצמה היא הודעה כזו, כדי לוודא שהנייד שבכרטיס עובד.</p>'
-                  + '<button type="button" class="btn btn-gold btn-block">הפעלה</button>';
-    box.querySelector('button').addEventListener('click', async ()=>{
+    btn.addEventListener('click', async ()=>{
       fb.textContent = '';
+      btn.disabled = true;
       let url;
       try { ({ url } = await mfaWaStart(true)); }
-      catch(err){ fb.style.color = 'var(--brick)'; fb.textContent = heErr(err); return; }
+      catch(err){ secFail(fb, heErr(err), btn); return; }
       // ‏await לפני הפתיחה, ולכן לא window.open (נחסם כחלון קופץ): כפתור
       // שני שהוא קישור אמיתי, ולחיצה עליו היא מחווה של המשתמש/ת.
-      mfaWaSendStep(box, '<p class="mfa-block-h">💬 הודעה בוואטסאפ</p>', url,
-        'ההודעה כבר כתובה, רק לשלוח. המקטע יתעדכן לבד.', fb, 'אימות כניסה בוואטסאפ הופעל');
+      btn.hidden = true;
+      mfaWaSendStep(more, url, 'ההודעה כבר כתובה, רק לשלוח.', fb, 'אימות כניסה בוואטסאפ הופעל');
     });
     return;
   }
-  box.innerHTML = '<div class="mfa-on"><b>✓ 💬 הודעה בוואטסאפ - פעיל</b><br>בכל כניסה חדשה: הודעה אחת לגבריאלה מהנייד שבכרטיס.</div>'
-                + '<button type="button" class="btn btn-ghost btn-block">כיבוי וואטסאפ</button>';
-  const off = box.querySelector('button');
-  off.addEventListener('click', async ()=>{
+  btn.addEventListener('click', async ()=>{
     if (!confirm(s.totp ? 'לכבות את האימות בוואטסאפ? האפליקציה תמשיך לעבוד.'
                         : 'לכבות את אימות הכניסה בוואטסאפ? אם אין אפליקציה פעילה, הסיסמה לבדה תספיק כדי להיכנס.')) return;
-    off.disabled = true; off.textContent = 'מכבים…';
+    btn.disabled = true;
     const { error } = await sb.rpc('wa_2fa_disable');
-    if (error){
-      fb.style.color = 'var(--brick)'; fb.textContent = heErr(error);
-      off.disabled = false; off.textContent = 'כיבוי וואטסאפ';
-      return;
-    }
+    if (error){ secFail(fb, heErr(error), btn); return; }
     showToast('האימות בוואטסאפ כובה');
     renderMfaSection();
   });
@@ -2262,9 +2273,8 @@ function renderMfaWaBlock(box, s, fb){
 /* שלב השליחה של הפעלה בוואטסאפ: קישור עם ההודעה המוכנה, ואז המתנה עד
    ש-fetchStatus מחזיר enabled. ‏await לפני הפתיחה, ולכן קישור אמיתי ולא
    window.open (נחסם כחלון קופץ): הלחיצה עליו היא מחווה של המשתמש/ת. */
-function mfaWaSendStep(box, head, url, help, fb, doneToast, fetchStatus){
-  box.innerHTML = head
-    + '<a class="btn btn-gold btn-block" target="_blank" rel="noopener" href="' + escapeHtml(url) + '">שליחת ההודעה בוואטסאפ</a>'
+function mfaWaSendStep(box, url, help, fb, doneToast, fetchStatus){
+  box.innerHTML = '<a class="btn btn-gold btn-block" target="_blank" rel="noopener" href="' + escapeHtml(url) + '">שליחת ההודעה בוואטסאפ</a>'
     + '<p class="mfa-help">' + help + '</p>';
   box.querySelector('a').addEventListener('click', ()=>{
     fb.style.color = 'var(--ink-soft)';
@@ -2287,8 +2297,8 @@ function mfaWaSendStep(box, head, url, help, fb, doneToast, fetchStatus){
    הקוד נוצר כאן, בתוך session של החשבון. למנהלים המקטע לא מוצג.
    הנימוק: docs/phone-login-proposal.md, "הפעלה בידי בעל/ת החשבון". */
 const PHONE_SIGNIN_BLOCKS = {
-  no_phone: 'אין נייד בכרטיס שלך. אחרי שמוסיפים נייד בפרופיל אפשר להפעיל כאן.',
-  two_factor: 'לא זמין כשאימות כניסה פעיל: כניסה בנייד בלבד הייתה מורידה את השכבה הנוספת. אפשר להיכנס עם Google או עם אימייל וסיסמה.',
+  no_phone: 'קודם מוסיפים נייד בפרופיל',
+  two_factor: 'לא זמין כשיש אימות כניסה',
   rate_limited: MFA_START_ERRORS.rate_limited,
 };
 async function phoneSigninStatus(){
@@ -2297,26 +2307,21 @@ async function phoneSigninStatus(){
   return data || {};
 }
 async function renderPhoneSigninBlock(box, stP, fb){
-  const head = '<p class="mfa-block-h">📲 כניסה עם וואטסאפ, בלי סיסמה</p>';
+  const name = 'כניסה עם וואטסאפ, בלי סיסמה';
   const st = await stP;
   if (!st || st.block === 'manager' || st.block === 'no_card'){ box.remove(); return; }
-  if (st.block){
-    box.innerHTML = head + '<p class="mfa-help" style="margin:0;text-align:right">' + escapeHtml(PHONE_SIGNIN_BLOCKS[st.block] || '') + '</p>';
-    return;
-  }
-  const tail = st.phone_tail ? ' (שמסתיים ב-<bdi dir="ltr">' + escapeHtml(st.phone_tail) + '</bdi>)' : '';
+  if (st.block){ secRow(box, { name, sub: PHONE_SIGNIN_BLOCKS[st.block] || '' }); return; }
+  const { btn, more } = secRow(box, {
+    name, on: !!st.enabled, act: st.enabled ? 'כיבוי' : 'הפעלה',
+    sub: 'הודעה לגבריאלה מהנייד' + (st.phone_tail ? ' שמסתיים ב-' + st.phone_tail : ' שבכרטיס'),
+  });
   if (st.enabled){
-    box.innerHTML = '<div class="mfa-on"><b>✓ 📲 כניסה עם וואטסאפ - פעיל</b><br>במסך הכניסה לוחצים "כניסה עם וואטסאפ" ושולחים לגבריאלה הודעה מהנייד שבכרטיס' + tail + '.</div>'
-                  + '<button type="button" class="btn btn-ghost btn-block">כיבוי</button>';
-    const off = box.querySelector('button');
-    off.addEventListener('click', async ()=>{
+    btn.addEventListener('click', async ()=>{
       if (!confirm('לכבות את הכניסה עם וואטסאפ? Google ואימייל וסיסמה ימשיכו לעבוד.')) return;
-      off.disabled = true;
+      btn.disabled = true;
       const { data, error } = await sb.rpc('phone_signin_disable');
       if (error || !data?.ok){
-        fb.style.color = 'var(--brick)';
-        fb.textContent = error ? heErr(error) : 'זו דרך הכניסה היחידה לחשבון. קודם מוסיפים אימייל וסיסמה, ואז אפשר לכבות.';
-        off.disabled = false;
+        secFail(fb, error ? heErr(error) : 'זו דרך הכניסה היחידה לחשבון. קודם מוסיפים אימייל וסיסמה, ואז אפשר לכבות.', btn);
         return;
       }
       showToast('הכניסה עם וואטסאפ כובתה');
@@ -2324,19 +2329,17 @@ async function renderPhoneSigninBlock(box, stP, fb){
     });
     return;
   }
-  box.innerHTML = head
-    + '<p class="mfa-help" style="margin:0 0 8px;text-align:right">נכנסים ל-CRM בהודעה אחת לגבריאלה מהנייד שבכרטיס' + tail + ', בלי לזכור סיסמה. ההפעלה עצמה היא הודעה כזו, כדי לוודא שהנייד שלך.</p>'
-    + '<button type="button" class="btn btn-ghost btn-block">הפעלה</button>';
-  box.querySelector('button').addEventListener('click', async ()=>{
+  btn.addEventListener('click', async ()=>{
     fb.textContent = '';
+    btn.disabled = true;
     const { data, error } = await sb.rpc('phone_signin_enable_start');
     if (error || !data?.ok){
-      fb.style.color = 'var(--brick)';
-      fb.textContent = error ? heErr(error) : (PHONE_SIGNIN_BLOCKS[data?.reason] || heErr(data?.reason || 'error'));
+      secFail(fb, error ? heErr(error) : (PHONE_SIGNIN_BLOCKS[data?.reason] || heErr(data?.reason || 'error')), btn);
       return;
     }
     const url = 'https://wa.me/' + ASSISTANT_WA_NUMBER + '?text=' + encodeURIComponent('הפעלת כניסה בוואטסאפ ' + data.code);
-    mfaWaSendStep(box, head, url, 'ההודעה כבר כתובה, רק לשלוח מהנייד שבכרטיס. הקוד בתוקף 10 דקות, והמקטע יתעדכן לבד.',
+    btn.hidden = true;
+    mfaWaSendStep(more, url, 'ההודעה כבר כתובה, רק לשלוח מהנייד שבכרטיס. בתוקף ל-10 דקות.',
       fb, 'הכניסה עם וואטסאפ הופעלה', phoneSigninStatus);
   });
 }
@@ -2349,19 +2352,17 @@ async function renderMfaDevicesBlock(box, s, fb){
       sb.rpc('mfa_device_trust_days'), sb.rpc('mfa_devices_count')]);
     if (!Number(days)){ box.remove(); return; }
     const count = Number(n) || 0;
-    box.innerHTML = '<p class="mfa-block-h">🔒 מכשירים זכורים</p>'
-      + '<p class="mfa-help" style="margin:0 0 8px;text-align:right">מכשיר שאומת נזכר ' + Number(days) + ' יום, ובכניסה ממנו אין צורך בהודעה נוספת. '
-      + (count === 0 ? 'אין מכשירים זכורים כרגע.' : count === 1 ? 'כרגע מכשיר אחד זכור.' : 'כרגע ' + count + ' מכשירים זכורים.') + '</p>'
-      // גם בלי מכשיר זכור: הכפתור מבטל גם את הפטור של טביעת אצבע (docs/passkey-login.md)
-      + '<button type="button" class="btn btn-ghost btn-block">לשכוח את כל המכשירים</button>';
-    const btn = box.querySelector('button');
+    // גם בלי מכשיר זכור: הכפתור מבטל גם את הפטור של טביעת אצבע (docs/passkey-login.md)
+    const { btn } = secRow(box, {
+      name: 'מכשירים זכורים', act: 'לשכוח הכול',
+      sub: (count === 0 ? 'אין כרגע' : count === 1 ? 'מכשיר אחד' : count + ' מכשירים') + ' · בלי אימות ' + Number(days) + ' יום',
+    });
     btn.addEventListener('click', async ()=>{
       if (!confirm('לשכוח את כל המכשירים? בכניסה הבאה מכל מכשיר יידרש אימות מחדש, גם בכניסה עם טביעת אצבע.')) return;
       btn.disabled = true;
       const { error } = await sb.rpc('mfa_devices_forget');
       if (error){
-        fb.style.color = 'var(--brick)'; fb.textContent = heErr(error);
-        btn.disabled = false;
+        secFail(fb, heErr(error), btn);
         return;
       }
       const { data: { session } } = await sb.auth.getSession();
@@ -2377,28 +2378,25 @@ async function renderMfaDevicesBlock(box, s, fb){
 
 /* ---- אפליקציית אימות ---- */
 function renderMfaTotpBlock(box, s, fb){
+  const { btn, more } = secRow(box, {
+    name: 'אפליקציית אימות', on: s.totp, act: s.totp ? 'כיבוי' : 'הפעלה',
+    sub: s.totp ? 'טלפון חדש? מכבים ומפעילים מחדש' : 'קוד בטלפון, גם בלי קליטה',
+  });
   if (!s.totp){
-    box.innerHTML = '<p class="mfa-block-h">📱 אפליקציית אימות</p>'
-                  + '<p class="mfa-help" style="margin:0 0 8px;text-align:right">בכל כניסה: קוד בן 6 ספרות מאפליקציה כמו <bdi dir="ltr">Google Authenticator</bdi> או <bdi dir="ltr">Microsoft Authenticator</bdi>. עובד גם בלי קליטה.</p>'
-                  + '<button type="button" class="btn btn-ghost btn-block">הפעלה</button>';
-    box.querySelector('button').addEventListener('click', ()=>{
-      const area = document.createElement('div');
-      box.querySelector('button').replaceWith(area);
-      mfaMountTotpEnroll(area, fb, async ()=>{
+    btn.addEventListener('click', ()=>{
+      fb.textContent = '';
+      btn.hidden = true;
+      mfaMountTotpEnroll(more, fb, async ()=>{
         showToast('אפליקציית האימות הופעלה');
         await renderMfaSection();
       });
     });
     return;
   }
-  box.innerHTML = '<div class="mfa-on"><b>✓ 📱 אפליקציית אימות - פעיל</b><br>בכל כניסה חדשה אפשר להזין קוד מהאפליקציה.</div>'
-                + '<button type="button" class="btn btn-ghost btn-block">כיבוי האפליקציה</button>'
-                + '<p class="mfa-help">טלפון חדש? מכבים כאן ומפעילים מחדש מהטלפון החדש.</p>';
-  const off = box.querySelector('button');
-  off.addEventListener('click', async ()=>{
+  btn.addEventListener('click', async ()=>{
     if (!confirm(s.enabled ? 'לכבות את אפליקציית האימות? האימות בוואטסאפ ימשיך לעבוד.'
                            : 'לכבות את אפליקציית האימות? אם אין אימות בוואטסאפ, הסיסמה לבדה תספיק כדי להיכנס.')) return;
-    off.disabled = true; off.textContent = 'מכבים…';
+    btn.disabled = true;
     try{
       const { data, error } = await sb.auth.mfa.listFactors();
       if (error) throw error;
@@ -2412,12 +2410,10 @@ function renderMfaTotpBlock(box, s, fb){
       renderMfaSection();
     } catch(err){
       console.error('totp unenroll failed', err);
-      fb.style.color = 'var(--brick)';
       // ‏Supabase Auth מתיר להסיר אפליקציה רק מ-session שנכנס עם קוד ממנה
-      fb.textContent = (err?.code === 'insufficient_aal' || /aal2/i.test(err?.message || ''))
+      secFail(fb, (err?.code === 'insufficient_aal' || /aal2/i.test(err?.message || ''))
         ? 'כדי לכבות את האפליקציה צריך להיכנס עם קוד ממנה (ולא בוואטסאפ). אפשר לצאת, להיכנס שוב עם הקוד, ולכבות.'
-        : heErr(err);
-      off.disabled = false; off.textContent = 'כיבוי האפליקציה';
+        : heErr(err), btn);
     }
   });
 }
@@ -3259,13 +3255,41 @@ function detectWhatsNew(uid){
   wnProbedFor = uid;
   wnFeed = null;
   (window.requestIdleCallback || (fn => setTimeout(fn, 1500)))(async () => {
+    // חלון אחד לכניסה: ההצעה קודמת ל"מה חדש", שמחכה לה עד 4 שניות (ואם היא מוצגת - לכניסה הבאה)
+    let offerOver = false;
+    const offerP = Promise.race([passkeyOffer(uid, ()=> !offerOver), new Promise(done => setTimeout(done, 4000))]);
     try {
       await wnFetch();
       if (wnProbedFor !== uid || !wnFeed) return;
       wnSyncBadge();
+      if (await offerP || wnProbedFor !== uid) return;
+      offerOver = true;   // מכאן התור של "מה חדש": הצעה שהתעכבה לא תיפתח מתחתיו
       wnAutoOpen(uid);
     } catch { if (wnProbedFor === uid) wnProbedFor = null; }
   });
+}
+
+/* חלון שנפתח מעצמו (מה חדש, הצעת טביעת אצבע): רק על דשבורד נקי, ולא על קישור לפריט */
+function autoPopupBlocked(){
+  // חלון אחר כבר פתוח (ברוכים הבאים, שכבת ניווט): לא נערמים עליו. מה
+  // שלא הוצג יחכה לכניסה הבאה.
+  // (.pm-overlay ו-.imp-overlay יושבים ב-DOM גם כשהם סגורים, ולכן בודקים שהם מצוירים)
+  const overlays = document.querySelectorAll('dialog[open], [role="dialog"][aria-modal="true"], .welcome-modal,'
+    + ' .pm-overlay, .imp-overlay, #menuPanel.is-open, #leadPrefsSheet');
+  if (WN_HAD_GOTO || navLayer || document.documentElement.classList.contains('pf-sheet-open')
+      || Array.from(overlays).some(el => !el.hidden && el.getClientRects().length)) return true;
+  // מסך שער (קוד אתי, בחירת מסלול) מחליף את הדשבורד: לא נפתחים מעליו
+  const dash = document.getElementById('dashboard');
+  return !dash || !dash.getClientRects().length;
+}
+
+/* ההצעה להפעיל טביעת אצבע (ShukPasskey.offer, docs/passkey-login.md). לא נכשלת לעולם */
+async function passkeyOffer(uid, stillFirst){
+  if (WN_HAD_GOTO) return false;
+  try {
+    await crmNeed('passkey');
+    return await ShukPasskey.offer({ sb, uid, canShow: ()=> stillFirst() && !autoPopupBlocked() });
+  } catch(err){ console.warn('passkey offer failed', err); return false; }
 }
 
 function wnAutoOpen(uid){
@@ -3273,21 +3297,12 @@ function wnAutoOpen(uid){
      החלון כמו עדכון חדש, פעם אחת לכל כניסה: נקודה על האווטאר לבדה השאירה
      את תומר שתי לחיצות מהאישור (5.12.2026). */
   const drafts = (wnFeed && wnFeed.drafts || []).length;
-  if (WN_HAD_GOTO || !wnFeed || !((wnFeed.items || []).length || drafts)) return;
+  if (!wnFeed || !((wnFeed.items || []).length || drafts)) return;
   const key = 'crmWnShown:' + uid;
   let shown = false;
   try { shown = sessionStorage.getItem(key) === '1'; } catch {}
   if (!(wnNewCount() > 0 || ((wnFeed.show_on_login || drafts) && !shown))) return;
-  // חלון אחר כבר פתוח (ברוכים הבאים, שכבת ניווט): לא נערמים עליו. עדכון
-  // שלא נראה יחכה לכניסה הבאה, כי seen_at נכתב רק כשהחלון נפתח.
-  // (.pm-overlay ו-.imp-overlay יושבים ב-DOM גם כשהם סגורים, ולכן בודקים שהם מצוירים)
-  const overlays = document.querySelectorAll('dialog[open], [role="dialog"][aria-modal="true"], .welcome-modal,'
-    + ' .pm-overlay, .imp-overlay, #menuPanel.is-open, #leadPrefsSheet');
-  if (navLayer || document.documentElement.classList.contains('pf-sheet-open')
-      || Array.from(overlays).some(el => !el.hidden && el.getClientRects().length)) return;
-  // מסך שער (קוד אתי, בחירת מסלול) מחליף את הדשבורד: לא נפתחים מעליו
-  const dash = document.getElementById('dashboard');
-  if (!dash || !dash.getClientRects().length) return;
+  if (autoPopupBlocked()) return;
   try { sessionStorage.setItem(key, '1'); } catch {}
   openWhatsNew(true);
 }

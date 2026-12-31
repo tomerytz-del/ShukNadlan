@@ -1440,7 +1440,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 
   /* אימות כניסה בוואטסאפ (docs/mfa.md) */
   .mfa-help{font-size:.75rem;line-height:1.6;color:var(--ink-soft);text-align:center;margin:12px 0 0}
-  .mfa-on{border:1.5px solid var(--teal);background:#F1F6F5;border-radius:var(--radius-sm);padding:12px 14px;font-size:.84rem;line-height:1.6;margin-bottom:10px}
   #mfaWaLink[aria-disabled="true"],#claimPhoneLink[aria-disabled="true"],#phoneSigninLink[aria-disabled="true"]{opacity:.55;pointer-events:none}
   /* אפליקציית אימות: הקוד גדול ומרווח כי מעתיקים אותו בעין מטלפון אחר;
      ה-QR על רקע לבן גם בלילה, אחרת מצלמות לא קוראות אותו. */
@@ -1448,7 +1447,20 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   .mfa-qr{display:block;width:180px;height:180px;margin:6px auto 10px;background:#fff;padding:8px;border-radius:var(--radius-sm);border:1px solid var(--line)}
   .mfa-secret{display:block;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.8rem;word-break:break-all;text-align:center;user-select:all;background:var(--paper,#f6f3ee);padding:7px 9px;border-radius:var(--radius-sm);margin-bottom:12px}
   .mfa-step{font-size:.84rem;line-height:1.6;margin:0 0 6px;font-weight:700}
-  .mfa-block{padding-top:14px;margin-top:14px;border-top:1px solid var(--line)}
+  /* "אימות כניסה וטביעת אצבע": שורה קצרה לכל אפשרות (secRow ב-crm.js) */
+  .sec-h{margin:20px 4px 8px;font-size:.88rem;font-weight:700;color:var(--ink-soft)}
+  .sec-list{background:#fff;color:var(--nv-ink);border-radius:20px;padding:2px 16px}
+  .sec-passkey{padding:24px 18px 14px}
+  .sec-item+.sec-item{border-top:1px solid var(--nv-line-soft)}
+  .sec-row{display:flex;align-items:center;gap:8px;min-height:66px;padding:8px 0}
+  .sec-txt{flex:1;min-width:0;line-height:1.4}
+  .sec-txt b{display:block;font-size:.95rem;font-weight:700}
+  .sec-txt small{font-size:.8rem;color:var(--nv-muted)}
+  .sec-pill{flex:none;padding:2px 9px;border-radius:99px;background:var(--nv-line-soft);color:var(--nv-muted);font-size:.75rem;font-weight:700}
+  .sec-pill.is-on{background:var(--nv-ok-soft);color:var(--nv-ok)}
+  .sec-act{flex:none;min-height:44px;padding:0 8px;background:none;color:var(--nv-accent-h);font-size:.9rem;font-weight:700}
+  .sec-act:disabled{opacity:.5}
+  .sec-more:not(:empty){padding-bottom:16px}
   .mfa-block-h{font-size:.88rem;font-weight:800;margin:0 0 4px}
 
   /* שני שלבי האישור חיים באותו חלון ומתחלפים בו. שלב אחד = מסך אחד:
@@ -12839,7 +12851,6 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         <svg class="acc-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
       </summary>
       <div class="acc-body">
-        <p class="acc-sub">שכבת הגנה נוספת על החשבון: בכל כניסה חדשה, אחרי הסיסמה או Google, מאמתים עוד פעם אחת - בהודעה מוכנה לגבריאלה בוואטסאפ, או בקוד מאפליקציית אימות. אפשר להפעיל אחת מהן או את שתיהן, ובכניסה עוברים באיזו שנוחה. כך מי שהשיג/ה את הסיסמה שלך עדיין לא מגיע/ה ללקוחות, ללידים ולהסכמים.</p>
         <div id="mfaSection"></div>
         <div id="mfaSectionFeedback" style="font-size:.8rem;text-align:center;margin-top:8px;min-height:1.2em"></div>
       </div>
