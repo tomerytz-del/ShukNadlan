@@ -2084,12 +2084,11 @@ async function csmClick2Call(req: Request): Promise<Response> {
   if (!res.ok) {
     csmC2cLast.delete(staff.id);
     if (createdProspect) await supabase.from("csm_prospects").delete().eq("id", prospectId);
-    const detail = await res.text();
-    console.error("csm click2call failed", res.status, detail.slice(0, 300));
-    // ‏21216 / 21215: Twilio חוסמת חיוג ליעד (חשד להונאה, הרשאות גיאוגרפיות). ניסיון חוזר לא יעזור,
-    // ולכן קוד נפרד: היעד כאן הוא תמיד הנייד של אשת הצוות, כלומר אף חיוג לא ייצא
-    const blocked = /"code"\s*:\s*2121[56]\b/.test(detail);
-    return corsJson({ error: blocked ? "line_blocked" : "twilio_failed" }, 502);
+    console.error("csm click2call failed", res.status, (await res.text()).slice(0, 300));
+    // ‏To, From ו-Url הם תמיד שלנו (הנייד של אשת הצוות והקו), ולא היעד. לכן סירוב 4xx (21216 - חשד
+    // להונאה, חשבון מושעה, טוקן שגוי) חוזר בכל חיוג; רק עומס או תקלה ב-Twilio שווים ניסיון חוזר
+    const retryable = res.status === 429 || res.status >= 500;
+    return corsJson({ error: retryable ? "twilio_failed" : "line_blocked" }, 502);
   }
   const call = await res.json().catch(() => ({}));
   return corsJson({ success: true, call_sid: call?.sid ?? null, prospect_id: prospectId || null });

@@ -732,7 +732,7 @@ const DIAL_ERRORS: Record<string, string> = {
   raw_not_found: "המספר לא נמצא במאגר.",
   not_configured: "החיוג לא מוגדר כרגע בשרת.",
   twilio_failed: "השיחה לא יצאה. אפשר לנסות שוב בעוד דקה.",
-  line_blocked: "Twilio, ספקית הטלפוניה, חוסמת כרגע את החיוגים מהקו. זו לא תקלה במספר שמחייגים אליו, וניסיון חוזר או מספר אחר לא יעזרו - לא להציע לנסות שוב. לעדכן את תומר, שצריך לפנות ל-Twilio, ובינתיים לחייג ישירות מהנייד (בלי הקלטה ובלי רישום ביומן השיחות).",
+  line_blocked: "Twilio לא מאפשרת כרגע לחייג מהקו. זו לא תקלה במספר שמחייגים אליו, וניסיון חוזר או מספר אחר לא יעזרו - לא להציע לנסות שוב. לעדכן את תומר, ובינתיים לחייג ישירות מהנייד (בלי הקלטה ובלי רישום ביומן השיחות).",
   not_allowed: "החיוג זמין לצוות ההטמעה בלבד.",
 };
 // הנוסח של CSM_PROSPECT_STATUS / CSM_PROSPECT_ERR ב-crm-csm.js: אותו ליד נראה אותו דבר בשני הערוצים
@@ -1005,7 +1005,7 @@ export async function runCsmTool(
     else if (input.phone) { t.phone = String(input.phone); if (input.name) t.name = String(input.name).slice(0, 120); }
     else return { ok: false, error: "למי להתקשר? צריך סוכן/ת, ליד או מספר." };
     const r = await extras.dial(t);
-    if (r?.error || !r?.success) return { ok: false, error: DIAL_ERRORS[String(r?.error)] || "השיחה לא יצאה. אפשר לנסות שוב." };
+    if (r?.error || !r?.success) return { ok: false, error: DIAL_ERRORS[String(r?.error)] || "השיחה לא יצאה." };
     return { ok: true, note: "מצלצלים אלייך עכשיו מהמספר הווירטואלי. אחרי שתעני - חיבור. השיחה מוקלטת בלי הודעה, אז כדאי לפתוח ב\"השיחה מוקלטת\". ההקלטה והסיכום יגיעו אלייך.",
       new_prospect: t.phone ? (r.prospect_id ?? null) : null };
   }

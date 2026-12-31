@@ -753,9 +753,6 @@ for (const kind of ["agent", "team", "office"] as const) {
   check("יומן ההטמעה: גבריאלה כותבת ומעדכנת רק פגישות של אשת הצוות שמולה",
     /\.eq\("staff_id", staff\.id\)\.maybeSingle\(\)/.test(toolsSrc) && /staff_id: staff\.id, agent_id/.test(toolsSrc)
       && /p_allow_phone: false/.test(toolsSrc));
-  check("חיוג: קו חסום ב-Twilio מקבל הודעה משלו בגבריאלה ובאזור, ולא \"לנסות שוב\"",
-    src("twilio-voice/index.ts").includes('"line_blocked"') && /line_blocked: "[^"]*לא יעזרו/.test(toolsSrc)
-      && /line_blocked:'[^']*לא יעזור/.test(readFileSync(new URL("../assets/crm-csm.js", import.meta.url), "utf8")));
   // קישורים לסוכנים: רשימה סגורה, וכל קישור הוא דף אמיתי או מסך שקיים ב-CRM
   const root = (f: string) => readFileSync(new URL("../" + f, import.meta.url), "utf8");
   const crmHtml = root("crm.html");
@@ -781,6 +778,9 @@ for (const kind of ["agent", "team", "office"] as const) {
       && !/הודעה מ/.test(csmOutreachText("עופרי", "היי", csmLinkFor("pricing"), true)));
   // עצה מהמנטור: שורה קבועה לכל סוג, זהה בוואטסאפ ובפעמון; והעצה היומית
   const csmJs = root("assets/crm-csm.js");
+  check("חיוג: סירוב של Twilio מקבל הודעה משלו בגבריאלה ובאזור, ולא \"לנסות שוב\"",
+    src("twilio-voice/index.ts").includes('"line_blocked"') && /line_blocked: "[^"]*לא יעזרו/.test(toolsSrc)
+      && /line_blocked:'[^']*לא יעזור/.test(csmJs));
   const jsTips = /const CSM_NOTIF_TIP = \{([\s\S]*?)\n\};/.exec(csmJs)?.[1] || "";
   check("עצה מהמנטור: אותו נוסח בפעמון (crm-csm.js) ובוואטסאפ (csm-tips.ts), בלי מקף ארוך ובלי אחוזים",
     Object.entries(CSM_KIND_TIPS).every(([k, t]) => jsTips.includes(`${k}: '${t.replace(/'/g, "\\'")}'`))
