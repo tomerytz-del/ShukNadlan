@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 createRequire(import.meta.url)('../assets/crm-deals-file.js');
-const { parse, classify, looksForeign } = globalThis.DealsFile;
+const { parse, classify, sendRows, looksForeign } = globalThis.DealsFile;
 
 const row = (tat, date, price, sqm = 100, parts = null, gh = '17833-52') =>
   [...gh.split('-'), tat, date, price, sqm, null, null, null, 'דירה', 4, null, parts];
@@ -32,6 +32,15 @@ test('הטעות של 29.12.2026: המחיר המעוגל שייך לתת-חלק
   assert.equal(counts(c), '0,1,0,1');
   assert.equal(c.fix[0].price, 1489545);
   assert.equal(c.fresh[0].price, 1518413);
+});
+test('חלקים שאינם מסתכמים במחיר - לבדיקה, כמו שהמסד מכריע', () => {
+  assert.equal(counts(classify([row('1', '2026-09-01', 1000000, 100, '400000,500000')], [old('a', '1', '2026-09-01', 400000)])), '0,0,1,0');
+});
+test('דירה זהה חדשה נשלחת אחרי זו שמחירה תוקן, אחרת היא נספגת בה', () => {
+  const c = classify([row('2', '2026-09-01', 1786978), row('1', '2026-09-01', 1786978)], [old('a', '1', '2026-09-01', 1786000)]);
+  assert.equal(counts(c), '0,1,0,1');
+  assert.deepEqual(sendRows(c, c.fix).map(r => r[2]), ['1', '2']);
+  assert.equal(sendRows(c, c.fix)[0].length, 12);
 });
 test('מחיר זהה קודם לתיקון, גם כשהשורה המעוגלת באה ראשונה', () => {
   const c = classify([row('1', '2026-09-01', 1500400), row('2', '2026-09-01', 1500000)], [old('a', '1', '2026-09-01', 1500000)]);

@@ -4,7 +4,7 @@
 const sleep = ms => new Promise(r => setTimeout(r, ms)), $$ = s => [...document.querySelectorAll(s)];
 const G = window.__G = { file: {}, failed: {}, last: '', busy: Promise.resolve() };
 try { const s = JSON.parse(localStorage.getItem('shuk_deals') || 'null'); if (s) { G.file = s.file || {}; G.failed = s.failed || {}; } } catch (e) {}
-G.save = () => { try { localStorage.setItem('shuk_deals', JSON.stringify({ file: G.file, failed: G.failed })); } catch (e) {} };
+G.save = () => { try { localStorage.setItem('shuk_deals', JSON.stringify({ file: G.file, failed: G.failed })); G.full = false; } catch (e) { G.full = true; } };
 /* הטבלה קובעת כמה שורות להציג לפי גובה החלון: כך כל 1,500 בעמוד אחד */
 Object.defineProperty(window, 'innerHeight', { get: () => 80000, configurable: true }); window.dispatchEvent(new Event('resize'));
 G.tx = c => { const w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT), o = []; let n; while (n = w.nextNode()) { const s = n.data.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim(); if (s) o.push(s); } return o; };
@@ -61,14 +61,14 @@ async function go(name, from, o) {
     const all = trs.map(G.row).filter(Boolean), rows = all.filter(r => r[3] >= from), oldest = all.length ? all[all.length - 1][3] : null, g = {};
     rows.forEach(r => g[r[0]] = (g[r[0]] || 0) + 1); delete G.failed[name];
     G.file[name] = { name, from, total, oldest, capped: total > 1500 && oldest >= from, poly: pk.poly, count: rows.length, rows }; G.save();
-    return log(name, `OK ${rows.length} מתוך ${total}, ישנה ${oldest}${G.file[name].capped ? ' CAPPED' : ''}${pk.poly || o.addr ? '' : ' NOPOLY'} גושים ${Object.entries(g).sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x.join(':')).join(' ')}`);
+    return log(name, `OK ${rows.length} מתוך ${total}, ישנה ${oldest}${G.file[name].capped ? ' CAPPED' : ''}${all.length < want ? ' DROPPED ' + (want - all.length) : ''}${pk.poly || o.addr ? '' : ' NOPOLY'} גושים ${Object.entries(g).sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x.join(':')).join(' ')}`);
   }
   return fail(name, other ? 'עיר אחרת: ' + other : 'אין נתונים: אין לשונית "עסקאות ביישוב"');
 }
 /* o: {alias: ['שם נוסף'], addr: true}. יישוב אחד בכל רגע: קריאה שנייה מחכה לראשונה */
 G.run = (name, from, o) => { const p = G.busy.then(async () => { G.last = 'pending ' + name; try { return await go(name, from, o || {}); } catch (e) { return fail(name, 'תקלה: ' + e.message); } finally { G.close(); } }); G.busy = p.catch(() => 0); return Promise.race([p, sleep(25000).then(() => 'WAIT ' + name)]); };
 G.wait = async () => { for (let i = 0; i < 48 && /^pending/.test(G.last); i++) await sleep(500); return G.last; };
-G.status = () => { const s = Object.values(G.file); return s.length + ' יישובים, ' + s.reduce((n, x) => n + x.count, 0) + ' עסקאות. נכשלו: ' + JSON.stringify(G.failed); };
+G.status = () => { const s = Object.values(G.file); return s.length + ' יישובים, ' + s.reduce((n, x) => n + x.count, 0) + ' עסקאות. נכשלו: ' + JSON.stringify(G.failed) + (G.full ? '. NOTSAVED' : ''); };
 G.drop = n => { delete G.file[n]; delete G.failed[n]; G.save(); return G.status(); };
 G.dl = () => { const s = Object.values(G.file), failed = Object.entries(G.failed).map(([name, error]) => ({ name, error })), d = new Date(), fn = `govmap-deals-${d.toISOString().slice(0, 10)}-${s.length}.json`, a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify({ format: 'govmap-deals', version: 1, created: d.toISOString(), settlements: s, failed })], { type: 'application/json' })); a.download = fn; document.body.appendChild(a); a.click(); a.remove(); return fn + ' | ' + G.status(); };
