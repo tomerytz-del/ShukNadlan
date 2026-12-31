@@ -15218,11 +15218,14 @@ function photoOrigUrl(url){
 }
 const photoEnhOn = (slot)=> !!(slot && slot.enhBlob && slot.blob === slot.enhBlob);
 // כל שינוי בפיקסלים מוריד את url: סלוט שכבר עלה (העלאה הצליחה, השמירה נכשלה)
-// היה מציג את הקובץ הישן ומדלג על ההעלאה מחדש
+// היה מציג את הקובץ הישן ומדלג על ההעלאה מחדש. הנתיב נשמר ב-oldPaths: טשטוש או
+// חיתוך בפתיחה מאוחרת של העורך (למשל אחרי החלפת AI) צריך למחוק גם אותו
 function setSlotBlob(slot, blob){
   if (slot.previewUrl) URL.revokeObjectURL(slot.previewUrl);
   slot.blob = blob;
   slot.previewUrl = URL.createObjectURL(blob);
+  const oldPath = slot.url && storagePathFromPublicUrl(slot.url);
+  if (oldPath) (slot.oldPaths = slot.oldPaths || []).push(oldPath);
   delete slot.url;
 }
 // missingOk: "אין קובץ כזה" (האחסון עונה 400 או 404) חוזר כ-null. כל כשל אחר
@@ -15361,9 +15364,11 @@ async function openPhotoEdit(index, aiKind){
     if (typeof PhotoEditor === 'undefined') return;
     // קובץ מקור באחסון = התמונה כבר שופרה או נערכה
     const enhanced = photoEnhOn(slot) || !!slot.autoDone || !!fetchedOrig;
+    // בלי קובץ מקור (אחרי טשטוש או חיתוך) "המקור" הוא התמונה עצמה, אולי תוצאת AI
+    const originalAiMade = slot.origBlob ? !!slot.origAiMade : !fetchedOrig && !!slot.aiMade;
     photoEditorLog('open', aiKind ? 'menu' : 'editor');
     const out = await PhotoEditor.open({ blob: current, original, enhanced,
-      aiMade: slot.aiMade, originalAiMade: slot.aiMade && !slot.origBlob, type: IMAGE_TYPE_EXTERNAL, ai, startAi: aiKind });
+      aiMade: slot.aiMade, originalAiMade, type: IMAGE_TYPE_EXTERNAL, ai, startAi: aiKind });
     // לפי הסלוט ולא לפי המיקום: העלאה או מחיקה בינתיים מזיזות את הסדר
     index = imageSlots.indexOf(slot);
     if (!out || index === -1) return;
@@ -15372,13 +15377,16 @@ async function openPhotoEdit(index, aiKind){
     // השמירה: מי שהסתיר/ה לוחית רישוי או חתך/ה אדם מהשוליים לא רוצה שהגרסה
     // המלאה תישאר בכתובת ציבורית
     const hides = out.blurred || out.cropped;
-    const oldPath = hides && slot.url ? storagePathFromPublicUrl(slot.url) : null;
-    if (oldPath) photoPurge.push(oldPath, photoOrigPath(oldPath));
     slot.aiMade = out.aiMade;
     slot.origBlob = hides ? null : original;
+    slot.origAiMade = originalAiMade;
     slot.autoDone = out.autoDone;
     delete slot.enhBlob;
     setSlotBlob(slot, out.blob);
+    if (hides && slot.oldPaths){
+      slot.oldPaths.forEach(p => photoPurge.push(p, photoOrigPath(p)));
+      slot.oldPaths = null;
+    }
     renderImagePreview();
   } catch(err){
     console.warn('photo edit failed', err);
