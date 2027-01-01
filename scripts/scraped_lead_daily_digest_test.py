@@ -56,6 +56,12 @@ create table public.pricing_config (
   description text
 );
 
+create table public.app_config (
+  key text primary key,
+  value text not null,
+  description text not null default ''
+);
+
 create table public.cities (
   id uuid primary key,
   name text not null
@@ -137,6 +143,9 @@ create table public.notif_cadence_group_map (
 create or replace function public.notification_types_add(p_types text[])
 returns void language sql as $$ select $$;
 
+create or replace function public.scraped_lead_notify_demand(p_id uuid)
+returns integer language sql as $$ select 1 $$;
+
 create or replace function public.agent_works_city(p_agent uuid, p_city_id uuid)
 returns boolean language sql stable as $$
   select p_city_id is not null and exists (
@@ -198,6 +207,10 @@ def main():
     psql(db, sql_text=SETUP)
     psql(db, sql=MIGRATION)
     psql(db, sql=MIGRATION)
+    wrapped = psql(db, sql_text="select public.scraped_lead_notify_demand('00000000-0000-0000-0000-000000000099')")
+    inner = psql(db, sql_text="select count(*) from pg_proc where proname = 'scraped_lead_notify_demand_inner'")
+    if wrapped != "1" or inner != "1":
+        fail(f"העטיפה של scraped_lead_notify_demand לא נשמרה: {wrapped} {inner}")
 
     enabled = psql(db, sql_text="select value from pricing_config where key = 'scraped_lead_daily_digest_enabled'")
     tiberias = psql(db, sql_text="select value from pricing_config where key = 'scraped_lead_daily_digest_exclude_tiberias'")
@@ -262,7 +275,8 @@ def main():
     if friday != "0" or windows != "0":
         fail(f"שישי אחרי 13:00 שלח או הזיז חלון: {friday} {windows}")
 
-    sent = psql(db, sql_text=f"select public.scraped_lead_daily_digest_run({sunday}, false)")
+    # 17:09: כל המשבצות של עשר הדקות כבר הגיעו.
+    sent = psql(db, sql_text="select public.scraped_lead_daily_digest_run(timestamptz '2027-01-03 17:09+02', false)")
     rows = psql(db, sql_text="select agent_id::text || '|' || title || '|' || body || '|' || coalesce(action_path,'') from notifications")
     if sent != "1":
         fail(f"נשלח ליותר מסוכנת אחת או לאף אחת: {sent} {rows}")
@@ -275,7 +289,7 @@ def main():
     if rows.count("דירה") < 1:
         fail(f"חסרה שורת דירה: {rows}")
 
-    again = psql(db, sql_text=f"select public.scraped_lead_daily_digest_run({sunday}, false)")
+    again = psql(db, sql_text="select public.scraped_lead_daily_digest_run(timestamptz '2027-01-03 17:09+02', false)")
     n2 = psql(db, sql_text="select count(*) from notifications")
     if again != "0" or n2 != "1":
         fail(f"הרצה שנייה שלחה שוב: {again} {n2}")
@@ -287,10 +301,45 @@ def main():
         fail("התראה בודדת נחסמה כשדגל ההשתקה כבוי")
 
     psql(db, sql_text="update pricing_config set value = 1 where key = 'scraped_lead_daily_digest_suppress_individual'")
-    psql(db, sql_text="insert into notifications (agent_id, type, title, body) values ('%s', 'open_demand', 'ביקוש', 'גוף')" % A1)
+    # בלי סימון של scraped_lead_notify_demand ההתראה נשארת, גם כששני הדגלים דלוקים.
+    psql(db, sql_text="insert into notifications (agent_id, type, title, body) values ('%s', 'open_demand', 'תזכורת', 'גוף')" % A1)
     kept = psql(db, sql_text="select count(*) from notifications where type = 'open_demand'")
+    if kept != "2":
+        fail(f"התראת open_demand ממקור אחר נמחקה: {kept}")
+
+    afula = psql(db, sql_text="select id from scraped_leads where city = 'עפולה' and neighborhood_id is not null limit 1")
+    tiberias = psql(db, sql_text="select id from scraped_leads where city = 'טבריה' limit 1")
+    psql(db, sql_text=f"""
+      begin;
+      select set_config('app.scraped_lead_notify_id', '{afula}', true);
+      insert into notifications (agent_id, type, title, body) values ('{A1}', 'open_demand', 'ביקוש', 'גוף');
+      commit;
+    """)
+    kept = psql(db, sql_text="select count(*) from notifications where type = 'open_demand'")
+    if kept != "2":
+        fail(f"התראה על ליד שהסיכום כולל לא הושתקה: {kept}")
+
+    psql(db, sql_text=f"""
+      begin;
+      select set_config('app.scraped_lead_notify_id', '{tiberias}', true);
+      insert into notifications (agent_id, type, title, body) values ('{A2}', 'open_demand', 'ביקוש', 'גוף');
+      commit;
+    """)
+    tib = psql(db, sql_text=f"select count(*) from notifications where agent_id = '{A2}' and type = 'open_demand'")
+    if tib != "1":
+        fail("ליד בטבריה הושתק למרות שהסיכום מחריג את העיר")
+
+    # רשימה עם סוכן/ת אחר/ת: הסוכנת בעפולה לא בסיכום, וההתראה הבודדת נשארת.
+    psql(db, sql_text=f"update app_config set value = '{A2}' where key = 'scraped_lead_daily_digest_allowlist'")
+    psql(db, sql_text=f"""
+      begin;
+      select set_config('app.scraped_lead_notify_id', '{afula}', true);
+      insert into notifications (agent_id, type, title, body) values ('{A1}', 'open_demand', 'מחוץ לרשימה', 'גוף');
+      commit;
+    """)
+    kept = psql(db, sql_text=f"select count(*) from notifications where agent_id = '{A1}' and type = 'open_demand' and title = 'מחוץ לרשימה'")
     if kept != "1":
-        fail("התראה בודדת נכתבה כששני הדגלים דלוקים")
+        fail("סוכן/ת מחוץ לרשימה איבד/ה את ההתראה הבודדת")
 
     print("scraped lead daily digest: ok")
 

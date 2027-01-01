@@ -11,10 +11,15 @@
 --     הסבב לא כותב התראה ולא מזיז חלון.
 --   scraped_lead_daily_digest_suppress_individual = 0
 --     התראת open_demand על ליד בודד ממשיכה כמו היום. 1, ורק כשהסיכום דלוק,
---     מדלג על כתיבת ההתראה הבודדת כדי שלא תפגע שוב בתבנית. demand_notified_at
---     עדיין נכתב, אחרת כיבוי הדגל היה מציף את מה שהצטבר.
+--     מדלג רק על התראה ש-scraped_lead_notify_demand כותבת, ורק לליד ולסוכן/ת
+--     שהסיכום עצמו כולל. ליד שמוחרג מהסיכום (טבריה, כפילות, סוכן/ת מחוץ
+--     לרשימה) ממשיך לקבל את ההתראה הבודדת. התראת open_demand ממקור אחר
+--     אינה נוגעת. demand_notified_at עדיין נכתב.
 --   scraped_lead_daily_digest_exclude_tiberias = 1
---     טבריה מחוץ לסיכום עד אישור נפרד.
+--     טבריה מחוץ לסיכום עד אישור נפרד. ההתראה הבודדת על ליד בטבריה נשארת.
+--   app_config.scraped_lead_daily_digest_allowlist ריק = כל הסוכנים.
+--     רשימת uuid מופרדת בפסיק מתחילה בקבוצה קטנה. מי שאינו ברשימה ממשיך
+--     לקבל את ההתראה הבודדת.
 --
 -- העיר והסוג: agent_works_city ו-agent_handles_type, אותה הגדרה של הביקוש
 -- הפתוח. שכונה רק מ-neighborhood_id, ורק אם יש לה שם. בלי ניחוש.
@@ -41,7 +46,14 @@ insert into public.pricing_config (key, value, description) values
   ('scraped_lead_daily_digest_exclude_tiberias', 1,
    '1 = טבריה מחוץ לסיכום היומי של לידים מ-scraped_leads, עד אישור נפרד. 0 = לכלול.'),
   ('scraped_lead_daily_digest_suppress_individual', 0,
-   '1, ורק כש-scraped_lead_daily_digest_enabled הוא 1: לא נכתבת התראת open_demand על ליד בודד. 0 = ההתראה הבודדת כמו היום.')
+   '1, ורק כשהסיכום דלוק: מדלג על התראת open_demand ש-scraped_lead_notify_demand כותבת, ורק לליד ולסוכן/ת שהסיכום כולל. ליד מוחרג, וסוכן/ת מחוץ לרשימה, ממשיכים לקבל את ההתראה הבודדת. 0 = כמו היום.')
+on conflict (key) do update set description = excluded.description;
+
+insert into public.app_config (key, value, description) values
+  ('scraped_lead_daily_digest_allowlist', '',
+   'ריק = הסיכום היומי לכל סוכן/ת פעיל/ה. כדי להתחיל בקטן: uuid של סוכנים, מופרדים בפסיק. מי שאינו ברשימה אינו מקבל סיכום, וההתראה הבודדת שלו/ה נשארת.'),
+  ('scraped_lead_daily_digest_enabled_at', '',
+   'מתי הסיכום הודלק. ריק כשהדגל כבוי. הסבב כותב את השעה בהדלקה, ומאפס בכיבוי, כדי שהדלקה מחדש לא תשפוך את מה שהצטבר. המבט לאחור חסום גם ב-48 שעות.')
 on conflict (key) do update set description = excluded.description;
 
 create table if not exists public.agent_scraped_lead_digest (
@@ -100,7 +112,7 @@ create or replace function public.scraped_lead_digest_line(
   p_lead_type text
 ) returns text
 language plpgsql
-immutable
+stable
 security definer
 set search_path = ''
 as $$
@@ -223,6 +235,94 @@ begin
 end;
 $$;
 
+
+create or replace function public.scraped_lead_digest_agent_allowed(p_agent uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(nullif(btrim(coalesce(
+           (select c.value from public.app_config c
+             where c.key = 'scraped_lead_daily_digest_allowlist'), '')), ''), '') = ''
+      or exists (
+        select 1
+          from unnest(string_to_array(
+            (select c.value from public.app_config c
+              where c.key = 'scraped_lead_daily_digest_allowlist'), ',')) as x(id)
+         where btrim(x.id) = p_agent::text
+      );
+$$;
+
+-- ליד שהסיכום אחראי עליו אצל הסוכן/ת הזו. בלי חלון זמן: ההתראה הבודדת
+-- יוצאת ברגע הקליטה, והסיכום ב-17:00. ליד מוחרג נשאר עם ההתראה הבודדת.
+create or replace function public.scraped_lead_digest_covers(p_agent uuid, p_lead uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select public.scraped_lead_digest_agent_allowed(p_agent)
+     and exists (
+       select 1
+         from public.scraped_leads s
+         left join public.cities c on c.id = s.city_id
+        where s.id = p_lead
+          and s.city_id is not null
+          and s.claimed_by is null
+          and s.lead_id is null
+          and s.status is distinct from 'consented'
+          and not coalesce(s.is_duplicate, false)
+          and s.duplicate_of is null
+          and public.scraped_lead_is_demand(s.status, s.lead_type, s.no_broker, s.posted_at, s.city_id)
+          and public.agent_works_city(p_agent, s.city_id)
+          and public.agent_handles_type(p_agent, s.property_type, s.deal_type)
+          and (
+            public.scraped_lead_digest_cfg('scraped_lead_daily_digest_exclude_tiberias', 1) <> 1
+            or coalesce(c.name, s.city) is distinct from 'טבריה'
+          )
+     );
+$$;
+
+create or replace function public.scraped_lead_digest_from(
+  p_last timestamptz,
+  p_now timestamptz
+) returns timestamptz
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_from timestamptz := coalesce(p_last, p_now - interval '24 hours');
+  v_enabled_at timestamptz;
+  v_raw text;
+begin
+  -- מבט לאחור של יותר מ-48 שעות לא נשפך בהדלקה מחדש אחרי הפסקה.
+  if v_from < p_now - interval '48 hours' then
+    v_from := p_now - interval '48 hours';
+  end if;
+  -- חותמת ההדלקה חותכת רק אחרי שכבר היה חלון. בריצה הראשונה נשארות 24 שעות,
+  -- כדי שהדלקה ב-16:50 לא תמחק את הלידים של אחר הצהריים.
+  v_raw := nullif(btrim(coalesce(
+    (select c.value from public.app_config c
+      where c.key = 'scraped_lead_daily_digest_enabled_at'), '')), '');
+  if p_last is not null and v_raw is not null then
+    begin
+      v_enabled_at := v_raw::timestamptz;
+    exception when others then
+      v_enabled_at := null;
+    end;
+    if v_enabled_at is not null and p_last < v_enabled_at and v_from < v_enabled_at then
+      v_from := v_enabled_at;
+    end if;
+  end if;
+  return v_from;
+end;
+$$;
+
 create or replace function public.scraped_lead_daily_digest_preview(
   p_now timestamptz default now()
 ) returns jsonb
@@ -259,9 +359,10 @@ begin
       left join public.agent_scraped_lead_digest d on d.agent_id = m.id
      where m.active
        and m.released_at is null
+       and public.scraped_lead_digest_agent_allowed(m.id)
      order by m.id
   loop
-    v_from := coalesce(r.last_window_at, p_now - interval '24 hours');
+    v_from := public.scraped_lead_digest_from(r.last_window_at, p_now);
     v_msg := public.scraped_lead_digest_message(r.id, v_from, p_now);
     if v_msg is null then
       continue;
@@ -284,6 +385,8 @@ begin
     'blocked_reason', v_reason,
     'exclude_tiberias', public.scraped_lead_digest_cfg('scraped_lead_daily_digest_exclude_tiberias', 1) = 1,
     'suppress_individual', public.scraped_lead_digest_cfg('scraped_lead_daily_digest_suppress_individual', 0) = 1,
+    'allowlist', coalesce((select c.value from public.app_config c
+                            where c.key = 'scraped_lead_daily_digest_allowlist'), ''),
     'agents', v_agents
   );
 end;
@@ -302,13 +405,26 @@ declare
   v_il_min int;
   v_start int;
   v_sent int := 0;
+  v_slot int;
   r record;
   v_from timestamptz;
   v_msg jsonb;
 begin
   if public.scraped_lead_digest_cfg('scraped_lead_daily_digest_enabled', 0) <> 1 then
+    update public.app_config
+       set value = ''
+     where key = 'scraped_lead_daily_digest_enabled_at'
+       and value is distinct from '';
     return 0;
   end if;
+
+  -- ההדלקה נרשמת בפעם הראשונה שהדגל דלוק, גם לפני 17:00, כדי שהמבט
+  -- לאחור לא יכלול לידים מלפני ההדלקה. כיבוי מאפס את החותמת.
+  update public.app_config
+     set value = p_now::text
+   where key = 'scraped_lead_daily_digest_enabled_at'
+     and btrim(value) = '';
+
   if public.scraped_lead_digest_shabbat(p_now) then
     return 0;
   end if;
@@ -331,14 +447,22 @@ begin
       left join public.agent_scraped_lead_digest d on d.agent_id = m.id
      where m.active
        and m.released_at is null
+       and public.scraped_lead_digest_agent_allowed(m.id)
   loop
-    -- כבר נשלח בחלון הזה. הרצה חוזרת באותן עשר דקות לא שולחת שוב.
+    -- עשר דקות, סוכן/ת בכל דקה לפי המזהה. דקה שדולגה נשלחת בדקה הבאה
+    -- בתוך החלון, כי התנאי הוא "הגיע התור", לא "רק בדקה הזו".
+    if not p_force then
+      v_slot := mod(abs(hashtext(r.id::text)), 10);
+      if (v_il_min - v_start) < v_slot then
+        continue;
+      end if;
+    end if;
     if r.last_window_at is not null
        and r.last_window_at > p_now - interval '20 minutes'
        and not p_force then
       continue;
     end if;
-    v_from := coalesce(r.last_window_at, p_now - interval '24 hours');
+    v_from := public.scraped_lead_digest_from(r.last_window_at, p_now);
     v_msg := public.scraped_lead_digest_message(r.id, v_from, p_now);
     if v_msg is not null then
       insert into public.notifications (agent_id, type, title, body, suppress_push, action_path)
@@ -375,10 +499,27 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  v_lead uuid;
 begin
-  if new.type = 'open_demand'
-     and public.scraped_lead_digest_cfg('scraped_lead_daily_digest_enabled', 0) = 1
-     and public.scraped_lead_digest_cfg('scraped_lead_daily_digest_suppress_individual', 0) = 1 then
+  if new.type is distinct from 'open_demand' then
+    return new;
+  end if;
+  if public.scraped_lead_digest_cfg('scraped_lead_daily_digest_enabled', 0) <> 1
+     or public.scraped_lead_digest_cfg('scraped_lead_daily_digest_suppress_individual', 0) <> 1 then
+    return new;
+  end if;
+  -- רק התראה שנכתבת מתוך scraped_lead_notify_demand. כותב אחר של open_demand
+  -- אינו מסמן את המזהה, וההתראה נשארת.
+  begin
+    v_lead := nullif(current_setting('app.scraped_lead_notify_id', true), '')::uuid;
+  exception when others then
+    return new;
+  end;
+  if v_lead is null then
+    return new;
+  end if;
+  if public.scraped_lead_digest_covers(new.agent_id, v_lead) then
     return null;
   end if;
   return new;
@@ -391,28 +532,82 @@ create trigger scraped_lead_digest_suppress_one
   for each row
   execute function public.scraped_lead_digest_suppress_one();
 
+-- העטיפה מסמנת את הליד לטריגר, בלי להעתיק את גוף scraped_lead_notify_demand.
+do $wrap$
+begin
+  if to_regprocedure('public.scraped_lead_notify_demand_inner(uuid)') is null
+     and to_regprocedure('public.scraped_lead_notify_demand(uuid)') is not null then
+    alter function public.scraped_lead_notify_demand(uuid)
+      rename to scraped_lead_notify_demand_inner;
+  end if;
+end
+$wrap$;
+
+create or replace function public.scraped_lead_notify_demand(p_id uuid)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_n integer;
+begin
+  if to_regprocedure('public.scraped_lead_notify_demand_inner(uuid)') is null then
+    return 0;
+  end if;
+  perform set_config('app.scraped_lead_notify_id', p_id::text, true);
+  begin
+    v_n := public.scraped_lead_notify_demand_inner(p_id);
+  exception when others then
+    perform set_config('app.scraped_lead_notify_id', '', true);
+    raise;
+  end;
+  perform set_config('app.scraped_lead_notify_id', '', true);
+  return coalesce(v_n, 0);
+end;
+$$;
+
 revoke all on function public.scraped_lead_digest_cfg(text, integer) from public, anon, authenticated;
 revoke all on function public.scraped_lead_digest_shabbat(timestamptz) from public, anon, authenticated;
 revoke all on function public.scraped_lead_digest_line(text, numeric, text, text, numeric, text, text) from public, anon, authenticated;
 revoke all on function public.scraped_lead_digest_rows(uuid, timestamptz, timestamptz) from public, anon, authenticated;
 revoke all on function public.scraped_lead_digest_message(uuid, timestamptz, timestamptz) from public, anon, authenticated;
+revoke all on function public.scraped_lead_digest_agent_allowed(uuid) from public, anon, authenticated;
+revoke all on function public.scraped_lead_digest_covers(uuid, uuid) from public, anon, authenticated;
+revoke all on function public.scraped_lead_digest_from(timestamptz, timestamptz) from public, anon, authenticated;
 revoke all on function public.scraped_lead_daily_digest_preview(timestamptz) from public, anon, authenticated;
 revoke all on function public.scraped_lead_daily_digest_run(timestamptz, boolean) from public, anon, authenticated;
 revoke all on function public.scraped_lead_digest_suppress_one() from public, anon, authenticated;
+revoke all on function public.scraped_lead_notify_demand(uuid) from public, anon, authenticated;
 
 grant execute on function public.scraped_lead_digest_cfg(text, integer) to service_role;
 grant execute on function public.scraped_lead_digest_shabbat(timestamptz) to service_role;
 grant execute on function public.scraped_lead_digest_line(text, numeric, text, text, numeric, text, text) to service_role;
 grant execute on function public.scraped_lead_digest_rows(uuid, timestamptz, timestamptz) to service_role;
 grant execute on function public.scraped_lead_digest_message(uuid, timestamptz, timestamptz) to service_role;
+grant execute on function public.scraped_lead_digest_agent_allowed(uuid) to service_role;
+grant execute on function public.scraped_lead_digest_covers(uuid, uuid) to service_role;
+grant execute on function public.scraped_lead_digest_from(timestamptz, timestamptz) to service_role;
 grant execute on function public.scraped_lead_daily_digest_preview(timestamptz) to service_role;
 grant execute on function public.scraped_lead_daily_digest_run(timestamptz, boolean) to service_role;
 grant execute on function public.scraped_lead_digest_suppress_one() to service_role;
+grant execute on function public.scraped_lead_notify_demand(uuid) to service_role;
+
+do $inner$
+begin
+  if to_regprocedure('public.scraped_lead_notify_demand_inner(uuid)') is not null then
+    revoke all on function public.scraped_lead_notify_demand_inner(uuid) from public, anon, authenticated;
+    grant execute on function public.scraped_lead_notify_demand_inner(uuid) to service_role;
+  end if;
+end
+$inner$;
 
 comment on function public.scraped_lead_daily_digest_preview(timestamptz) is
   'מה כל סוכן/ת היה/הייתה מקבל/ת בסיכום היומי של לידים מ-scraped_leads, בלי לכתוב התראה. עובד גם כשהדגל כבוי. service_role בלבד.';
 comment on function public.scraped_lead_daily_digest_run(timestamptz, boolean) is
-  'כותב scraped_lead_digest אחד לסוכן/ת עם לידים חדשים. כבוי כש-scraped_lead_daily_digest_enabled הוא 0. בלי שליחה משישי 13:00 עד סוף שבת. service_role בלבד.';
+  'כותב scraped_lead_digest אחד לסוכן/ת עם לידים חדשים. כבוי כש-scraped_lead_daily_digest_enabled הוא 0. השליחה מפוזרת על עשר הדקות של החלון. בלי שליחה משישי 13:00 עד סוף שבת. service_role בלבד.';
+comment on function public.scraped_lead_notify_demand(uuid) is
+  'עוטפת את scraped_lead_notify_demand_inner ומסמנת את הליד, כדי שהסיכום היומי יוכל להשתיק רק את ההתראה הזו.';
 
 do $do$
 begin

@@ -514,7 +514,10 @@ select public.scraped_lead_add('{
 | --- | --- | --- |
 | `scraped_lead_daily_digest_enabled` | 0 | כבוי: אין התראה ואין הזזת חלון |
 | `scraped_lead_daily_digest_exclude_tiberias` | 1 | טבריה בחוץ עד אישור נפרד |
-| `scraped_lead_daily_digest_suppress_individual` | 0 | 1, ורק כשהסיכום דלוק: לא נכתבת התראת `open_demand` על ליד בודד |
+| `scraped_lead_daily_digest_suppress_individual` | 0 | 1, ורק כשהסיכום דלוק: מושתקת רק התראת `open_demand` ש-`scraped_lead_notify_demand` כותבת, ורק לליד ולסוכן/ת שהסיכום כולל. ליד בטבריה, כפילות, או סוכן/ת מחוץ לרשימה ממשיכים לקבל את ההתראה הבודדת. כותב אחר של `open_demand` לא מושתק |
+| `scraped_lead_daily_digest_allowlist` (`app_config`) | ריק | ריק = כל הסוכנים. כדי להתחיל בקטן: uuid מופרדים בפסיק. מי שאינו ברשימה לא מקבל סיכום, וההתראה הבודדת נשארת |
+
+השליחה מפוזרת על עשר הדקות של החלון: כל סוכן/ת בדקה לפי המזהה, ודקה שדולגה נשלחת בהמשך החלון. המבט לאחור חסום ב-48 שעות, ואחרי הדלקה מחדש גם מחותמת `scraped_lead_daily_digest_enabled_at`. בריצה הראשונה נשארות 24 שעות.
 
 משישי 13:00 עד סוף שבת אין שליחה, והחלון לא זז. מה שנכנס אז נכלל בראשון. השליחה לוואטסאפ עוברת ב-`notification-push` ובשערים הקיימים (התפרצות, תקרה יומית, שעות שקט).
 
