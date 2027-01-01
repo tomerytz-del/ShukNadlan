@@ -31,6 +31,7 @@ import { callAnalysisText } from "../_shared/csm-call-format.ts";
 import { docKind, toBase64, transcribeMedia } from "./media-intake.ts";
 import { type ImportReport, importReportText, phonesFromText, type RawRow, rowsFromGrid, rowsFromScan, rowsFromVcard, stashTime } from "./csm-raw-file.ts";
 import { toolCall } from "../_shared/csm-model.ts";
+import { historyWithBreakpoint } from "./prompt-cache.ts";
 import * as XLSX from "npm:xlsx@0.18.5";
 import { anthropicRow, logAiUsage } from "../_shared/ai-usage.ts";
 
@@ -122,10 +123,12 @@ export async function runCsmTurn(supabase: SupabaseClient, staff: CsmStaff, user
 
   // הודעה מועברת שבדיקת ההזרקה סימנה (‏injection-scan.ts): אף כלי אינו רץ בתור הזה
   const flaggedForward = hasForwardedGuard(userText);
-  const messages: Anthropic.MessageParam[] = [
+  // נקודת מטמון על סוף ההודעה הנוכחית: בלעדיה הסבב שאחרי כלי כתב מחדש את ההיסטוריה שכבר נשלחה.
+  // עם ההוראות והנקודה שזזה בלולאה - שלוש, מתוך תקרה של ארבע
+  const messages = historyWithBreakpoint([
     ...history.map((m) => ({ role: m.role, content: m.content })),
     { role: "user", content: context + "\n" + userText },
-  ];
+  ]);
   const client = new Anthropic({ apiKey: Deno.env.get("ANTHROPIC_API_KEY") || "" });
   const askMentor = async (q: unknown) => {
     const r = await askCsmMentor(supabase, staff.id, q, "whatsapp");
