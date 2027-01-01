@@ -217,11 +217,11 @@ description: שני הבוטים בוואטסאפ של שוק נדל״ן (גבר
 "gabriela_public", ...))`) - מזה הפאנל "עלויות" יודע כמה גבריאלה עולה. ‏`cache_write_1h_tokens`
 נשמר בנפרד כי ה-ttl של שעה מתומחר פי 2. ‏`docs/platform-costs.md`, "עלות AI לפי יכולת".
 
-**ושמירת המטמון** (‏`task=cache-warm`, ‏`warmPromptCache` / `warmPublicPromptCache`) שולחת בשעות
-היום בקשה ריקה עם **אותה קידומת** - מודל, `TOOLS`, `SYSTEM_STATIC`, ‏`cache_control` ו-`effort`.
+**ושמירת המטמון** (‏`task=cache-warm`, ‏`warmPromptCache` / `warmPublicPromptCache`) שולחת
+בקשה ריקה עם **אותה קידומת** - מודל, `TOOLS`, `SYSTEM_STATIC`, ‏`cache_control` ו-`effort`.
 מי שמשנה אחד מהם ב-`runAgentTurn` / `runPublicTurn` משנה אותו גם שם, אחרת השמירה כותבת
 מטמון שאף תור אינו קורא (‏`docs/platform-costs.md`, "המטמון של גבריאלה").
-החימום נדלק רק עד שלוש שעות אחרי **קריאה אמיתית** (‏`ai_cache_warm_targets`): מי
+החימום נדלק רק עד 12 שעות אחרי **קריאה אמיתית** (הציבורי: 3 שעות, וביום בלבד; ‏`ai_cache_warm_targets`): מי
 שמחזיר לתנאי את קריאות ה-`_warm` עצמן מחזיר חימום שמזין את עצמו כל שעה עד 22:00 גם
 בלי אף הודעה (‏6.11.2026: ‏13 חימומים מול 3 קריאות, ופעמיים ~$0.43 על כתיבה שאיש לא קרא).
 ותור עם `allowedTools` (מייל, קובץ) נרשם כ-`gabriela_agent_limited` ולא כ-`gabriela_agent`: הקידומת
