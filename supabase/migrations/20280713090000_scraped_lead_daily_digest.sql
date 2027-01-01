@@ -532,40 +532,394 @@ create trigger scraped_lead_digest_suppress_one
   for each row
   execute function public.scraped_lead_digest_suppress_one();
 
--- העטיפה מסמנת את הליד לטריגר, בלי להעתיק את גוף scraped_lead_notify_demand.
-do $wrap$
-begin
-  if to_regprocedure('public.scraped_lead_notify_demand_inner(uuid)') is null
-     and to_regprocedure('public.scraped_lead_notify_demand(uuid)') is not null then
-    alter function public.scraped_lead_notify_demand(uuid)
-      rename to scraped_lead_notify_demand_inner;
-  end if;
-end
-$wrap$;
-
-create or replace function public.scraped_lead_notify_demand(p_id uuid)
-returns integer
-language plpgsql
-security definer
-set search_path = ''
-as $$
+-- הגוף מפרודקשן (md5(prosrc) = f589eefcc3912ae783d0cf0cc797d3cc), ועליו רק סימון הליד.
+-- הבדיקה shared_fn_invariants דורשת שתקרת 15 תישאר בגוף האחרון.
+CREATE OR REPLACE FUNCTION public.scraped_lead_notify_demand(p_id uuid)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
 declare
-  v_n integer;
+  r        public.scraped_leads%rowtype;
+  v_title  text;
+  v_body   text;
+  v_n      int := 0;
+  v_days   int := greatest(1, coalesce(
+             (select value::int from public.pricing_config
+               where key = 'notif_burst_scraped_stale_days'), 14));
+  v_site   boolean;
+  v_on     boolean;
+  v_cap    int;
+  v_fanout int;
+  v_look   int;
+  v_suppress boolean := false;
+  v_match  boolean;
+  v_done   boolean := false;
+  v_hits   int := 0;
+  v_all    int := 0;
+  v_prior  int := 0;
+  v_rn     int := 0;
+  v_nid    uuid;
+  v_line   text;
+  v_street text;
+  v_prooms numeric;
+  v_social boolean := false;
+  v_tpl    boolean := false;
+  v_link   text := null;
+  v_supply jsonb;
+  v_hood   text;
+  v_place  text;
+  v_size   text;
+  v_floor  text;
+  rec      record;
 begin
-  if to_regprocedure('public.scraped_lead_notify_demand_inner(uuid)') is null then
+  -- הסיכום היומי משתיק רק התראה שנכתבת מכאן, ורק לליד שהסיכום כולל.
+  perform set_config('app.scraped_lead_notify_id', p_id::text, true);
+  select * into r from public.scraped_leads where id = p_id for update;
+  if not found or r.demand_notified_at is not null or r.claimed_by is not null
+     or not public.scraped_lead_is_demand(r.status, r.lead_type, r.no_broker, r.posted_at, r.city_id) then
+    perform set_config('app.scraped_lead_notify_id', '', true);
+
     return 0;
   end if;
-  perform set_config('app.scraped_lead_notify_id', p_id::text, true);
-  begin
-    v_n := public.scraped_lead_notify_demand_inner(p_id);
-  exception when others then
+
+  if pg_catalog.to_regprocedure('public.notifications_suppress_on()') is not null then
+    execute 'select public.notifications_suppress_on()' into v_suppress;
+  end if;
+  v_site := coalesce(r.push_site_only, false)
+    or (r.posted_at is not null and r.posted_at < now() - make_interval(days => v_days))
+    or coalesce(v_suppress, false);
+  -- מלאי בלי date_known, או שורה שסומנה לא לדחיפה: אין שורת התראה בכלל,
+  -- לא בפעמון ולא בוואטסאפ. מודעה עם תאריך ידוע ובתוך התקרה ממשיכה כרגיל.
+  if r.source in ('madlan', 'yad2') and (
+    not coalesce(r.date_known, false) or coalesce(r.push_site_only, false)
+  ) then
     perform set_config('app.scraped_lead_notify_id', '', true);
-    raise;
-  end;
+
+    return 0;
+  end if;
+
+  v_social := public.social_buyer_is_dm(r.source, r.lead_type);
+  -- בלי יומן אי אפשר לחתוך ל-8. לא מסמנים כמופץ, והסבב ינסה שוב.
+  if v_social and pg_catalog.to_regclass('public.open_demand_notify_log') is null then
+    perform set_config('app.scraped_lead_notify_id', '', true);
+
+    return 0;
+  end if;
+  if v_social and pg_catalog.to_regprocedure('public.whatsapp_template_cap_on()') is not null then
+    execute 'select public.whatsapp_template_cap_on()' into v_tpl;
+  end if;
+  -- תקרת התבניות כבויה (notif_digest_enabled = 0): פעמון בלבד, בלי וואטסאפ.
+  if v_social and not coalesce(v_tpl, false) then
+    v_site := true;
+  end if;
+
+  v_on := coalesce((select value::int from public.pricing_config
+                     where key = 'open_demand_notify_cap_enabled'), 0) = 1;
+  v_match := coalesce((select value::int from public.pricing_config
+                        where key = 'scraped_lead_matching_enabled'), 0) = 1;
+  v_cap := greatest(1, least(coalesce(
+             (select value::int from public.pricing_config
+               where key = 'open_demand_notify_cap'), 8), 80));
+  v_look := greatest(1, least(coalesce(
+             (select value::int from public.pricing_config
+               where key = 'open_demand_pull_lookback_days'), 14), 90));
+
+  if r.source in ('madlan', 'yad2') then
+    -- מודעת לוח: בלי טלפון, בלי חיוב ובלי פניה לבעלים.
+    -- מיקום, חדרים, שטח, קומה ומחיר. הקישור ב-action_url, לא בטקסט.
+    v_title := 'מודעה חדשה ב' || r.city;
+    v_hood := null;
+    if r.neighborhood_id is not null then
+      select n.name into v_hood from public.neighborhoods n where n.id = r.neighborhood_id;
+    end if;
+    v_place := case
+      when nullif(btrim(v_hood), '') is not null then btrim(v_hood) || ', ' || r.city
+      else r.city
+    end;
+    -- מ"ר, מ״ר, מ׳ר, מר או מטר. "מרפסות" ו"מרתף" אינם שטח:
+    -- אחרי היחידה חייב מפריד, לא אות.
+    v_size := substring(
+      coalesce(r.demand_summary, '') || ' '
+      from '([0-9]{1,4})[[:space:]]*(מ["״׳]ר|מטר|מר)[[:space:],.]'
+    );
+    v_floor := substring(coalesce(r.demand_summary, '') from '(קומה[[:space:]]*[0-9]{1,2}|קרקע)');
+    v_body := concat_ws(' · ',
+      v_place,
+      case when r.rooms is not null then trim_scale(r.rooms)::text || ' חדרים' end,
+      case when v_size is not null then v_size || ' מ״ר' end,
+      v_floor,
+      case when r.budget is not null then '₪' || to_char(r.budget, 'FM999,999,999') end);
+    v_link := null;
+    if r.post_url ~* '^https://([a-z0-9-]+\.)*(madlan\.co\.il|yad2\.co\.il)/'
+       and char_length(r.post_url) between 18 and 500
+       and r.post_url !~ '[[:space:]@]' then
+      v_link := r.post_url;
+    end if;
+  else
+    v_title := 'ביקוש פתוח: '
+      || case when r.lead_type = 'owner_inbound'
+              then case r.deal_type when 'rent' then 'משכיר/ה' else 'מוכר/ת' end
+              else case r.deal_type when 'rent' then 'מחפשים לשכור' else 'מחפשים לקנות' end end
+      || ' ב' || r.city;
+    v_body := concat_ws(' · ', r.property_type,
+                        case when r.rooms is not null then trim_scale(r.rooms)::text || ' חדרים' end,
+                        case when r.budget is not null
+                             then case when r.lead_type = 'owner_inbound' then '₪' else 'עד ₪' end
+                                  || to_char(r.budget, 'FM999,999,999') end,
+                        case when r.move_in is not null then 'כניסה: ' || r.move_in end,
+                        case when r.no_broker is not null then 'כתבו ללא תיווך' end)
+      || case
+           when v_social and public.social_post_host_ok(r.source_post_url)
+             then '. בלי עלות. הסוכן הראשון שלוחץ "אני פונה" מקבל קישור לפוסט.'
+           when v_social
+             then '. בלי עלות. הסוכן הראשון שלוחץ "אני פונה" מקבל את פרטי הקשר.'
+           else '. בלי עלות, למי שלוחץ ראשון על "אני פונה". '
+                || 'אפשר להגיב רק בפוסט או בהודעת פייסבוק, לא ב-SMS ולא בוואטסאפ.'
+         end;
+    v_link := null;
+  end if;
+
+
+  -- מחפש/ת מפייסבוק: שורה על מלאי פעיל, רק כשהדגל הקיים דלוק.
+  -- אין פניה לפונה. no_broker לא מגיע לכאן (scraped_lead_is_demand).
+  if r.lead_type = 'seeker_inbound'
+     and r.source = 'facebook_group'
+     and r.no_broker is null
+     and coalesce((select value::int from public.pricing_config
+                    where key = 'scraped_lead_matching_enabled'), 0) = 1
+     and pg_catalog.to_regprocedure('public.scraped_seeker_supply(uuid)') is not null then
+    begin
+      v_supply := public.scraped_seeker_supply(r.id);
+      if coalesce((v_supply ->> 'properties')::int, 0)
+         + coalesce((v_supply ->> 'listings')::int, 0) > 0 then
+        v_body := left(v_body || E'\nיש התאמה במלאי הפעיל. בלי לפנות לבעלים.', 500);
+      end if;
+    exception when others then
+      null;
+    end;
+  end if;
+
+  -- התאמה רק כשהתקרה כבויה. תקרה דלוקה נשארת המסלול של 20271029220000.
+  if v_match and not v_on and not v_social then
+    v_fanout := coalesce(
+      (select value::int from public.pricing_config
+        where key = 'notif_burst_demand_fanout'), 15);
+
+    if r.match_first_at is not null
+       and r.match_first_at > now() - interval '30 minutes' then
+      perform set_config('app.scraped_lead_notify_id', '', true);
+
+      return 0;
+    elsif r.match_first_at is not null then
+      select count(*)::int into v_rn
+        from public.scraped_lead_match_dispatch d
+       where d.scraped_lead_id = p_id;
+      for rec in
+        select a.agent_id
+          from public.scraped_lead_demand_audience(p_id) a
+         where not exists (
+           select 1 from public.scraped_lead_match_dispatch d
+            where d.scraped_lead_id = p_id and d.agent_id = a.agent_id
+         )
+         order by a.base_rn
+      loop
+        v_rn := v_rn + 1;
+        insert into public.notifications (agent_id, type, title, body, suppress_push, action_url)
+        values (
+          rec.agent_id, 'open_demand', v_title, left(v_body, 500),
+          v_site or (v_fanout > 0 and v_rn > v_fanout),
+          v_link
+        )
+        returning id into v_nid;
+        insert into public.scraped_lead_match_dispatch
+          (scraped_lead_id, agent_id, notification_id, wave, score)
+        values (p_id, rec.agent_id, v_nid, 2, 0);
+        v_n := v_n + 1;
+      end loop;
+      update public.scraped_leads set demand_notified_at = now() where id = p_id;
+      perform set_config('app.scraped_lead_notify_id', '', true);
+
+      return v_n;
+    else
+      select count(*)::int into v_all from public.scraped_lead_demand_audience(p_id);
+      select count(*)::int into v_hits
+        from public.scraped_lead_matches(p_id) h
+        join public.scraped_lead_demand_audience(p_id) a on a.agent_id = h.agent_id;
+      if v_hits > 0 then
+        for rec in
+          select h.agent_id, h.score, h.match_kind, h.matched_client_ids, h.matched_property_ids, h.exact
+            from public.scraped_lead_matches(p_id) h
+            join public.scraped_lead_demand_audience(p_id) a on a.agent_id = h.agent_id
+           order by h.score desc, a.base_rn
+        loop
+          v_rn := v_rn + 1;
+          v_street := null;
+          v_prooms := null;
+          if rec.match_kind = 'has_property' and rec.matched_property_ids[1] is not null then
+            select p.street, p.rooms into v_street, v_prooms
+              from public.properties p
+             where p.id = rec.matched_property_ids[1];
+          end if;
+          v_line := public.scraped_lead_match_line(rec.match_kind, rec.exact, v_prooms, v_street);
+          insert into public.notifications (
+            agent_id, type, title, body, suppress_push, action_url,
+            match_score, match_kind, matched_client_ids, matched_property_ids
+          )
+          values (
+            rec.agent_id, 'open_demand', v_title,
+            left(v_body || coalesce(E'\n' || v_line, ''), 500),
+            v_site or (v_fanout > 0 and v_rn > v_fanout),
+            v_link,
+            rec.score, rec.match_kind, rec.matched_client_ids, rec.matched_property_ids
+          )
+          returning id into v_nid;
+          insert into public.scraped_lead_match_dispatch (
+            scraped_lead_id, agent_id, notification_id, wave, score, match_kind,
+            matched_client_ids, matched_property_ids
+          )
+          values (
+            p_id, rec.agent_id, v_nid, 1, rec.score, rec.match_kind,
+            rec.matched_client_ids, rec.matched_property_ids
+          );
+          v_n := v_n + 1;
+        end loop;
+        if v_hits >= v_all then
+          update public.scraped_leads
+             set demand_notified_at = now(), match_first_at = now()
+           where id = p_id;
+        else
+          update public.scraped_leads set match_first_at = now() where id = p_id;
+        end if;
+        perform set_config('app.scraped_lead_notify_id', '', true);
+
+        return v_n;
+      end if;
+    end if;
+  end if;
+
+  -- מי שכבר קיבל בגל הראשון לא מקבל שוב, ונספר בתקרת 15.
+  v_prior := coalesce((
+    select count(*)::int from public.scraped_lead_match_dispatch d
+     where d.scraped_lead_id = p_id
+  ), 0);
+
+  if not v_on and not v_social then
+    v_fanout := coalesce(
+      (select value::int from public.pricing_config
+        where key = 'notif_burst_demand_fanout'), 15);
+    insert into public.notifications (agent_id, type, title, body, suppress_push, action_url)
+    select s.id, 'open_demand', v_title, left(v_body, 500),
+           v_site or (v_fanout > 0 and (s.rn + v_prior) > v_fanout),
+           v_link
+      from (
+        select m.id,
+               row_number() over (
+                 order by
+                   case
+                     when a.city_id = r.city_id then 0
+                     when exists (
+                       select 1
+                         from public.agent_lead_preferences lp
+                         join public.neighborhoods n
+                           on n.id = any (lp.preferred_neighborhoods)
+                        where lp.agent_id = m.id
+                          and lp.active
+                          and n.city_id = r.city_id
+                     ) then 1
+                     else 2
+                   end,
+                   w.last_message_at desc nulls last,
+                   m.id
+               ) as rn
+          from public.agency_members m
+          left join public.agencies a on a.id = m.agency_id
+          left join public.whatsapp_conversations w on w.agent_id = m.id
+         where m.active
+           and public.agent_works_city(m.id, r.city_id)
+           and public.agent_handles_type(m.id, r.property_type, r.deal_type)
+           and not exists (
+             select 1 from public.scraped_lead_match_dispatch d
+              where d.scraped_lead_id = p_id and d.agent_id = m.id
+           )
+      ) s;
+    get diagnostics v_n = row_count;
+  else
+    with eligible as (
+      select m.id as agent_id, pulls.last_pull, noted.last_notified
+        from public.agency_members m
+        left join lateral (
+          select max(x.at) as last_pull
+            from (
+              select l.unlocked_at as at
+                from public.leads l
+               where l.unlocked_by = m.id
+                 and l.unlocked_at is not null
+                 and l.unlocked_at >= now() - make_interval(days => v_look)
+                 and l.unlocked_at > l.created_at + interval '1 second'
+              union all
+              select s.claimed_at
+                from public.scraped_leads s
+               where s.claimed_by = m.id
+                 and s.claimed_at is not null
+                 and s.claimed_at >= now() - make_interval(days => v_look)
+            ) x
+        ) pulls on true
+        left join lateral (
+          select max(n.created_at) as last_notified
+            from public.notifications n
+           where n.agent_id = m.id
+             and n.type = 'open_demand'
+        ) noted on true
+       where m.active
+         and m.released_at is null
+         and coalesce(m.license_status, '') not in ('not_found', 'inactive')
+         and public.notification_type_enabled(m.id, 'open_demand')
+         and public.agent_works_city(m.id, r.city_id)
+         and public.agent_handles_type(m.id, r.property_type, r.deal_type)
+         and not exists (
+           select 1 from public.scraped_lead_match_dispatch d
+            where d.scraped_lead_id = p_id and d.agent_id = m.id
+         )
+    ),
+    ranked as (
+      select e.agent_id, e.last_pull, e.last_notified,
+             row_number() over (
+               order by e.last_pull asc nulls first,
+                        e.last_notified asc nulls first,
+                        random()
+             ) as rk
+        from eligible e
+    ),
+    picked as (
+      select * from ranked where rk <= greatest(0, v_cap - v_prior)
+    ),
+    ins as (
+      insert into public.notifications (agent_id, type, title, body, suppress_push, action_url)
+      select p.agent_id, 'open_demand', v_title, left(v_body, 500), v_site, v_link
+        from picked p
+      returning agent_id
+    ),
+    logged as (
+      insert into public.open_demand_notify_log
+        (scraped_lead_id, agent_id, rank, reason, last_pull_at, last_notified_at, cap, lookback_days)
+      select p_id, p.agent_id, p.rk,
+             case when p.last_pull is null then 'no_pull' else 'recent_pull' end,
+             p.last_pull, p.last_notified, v_cap, v_look
+        from picked p
+        join ins i on i.agent_id = p.agent_id
+      returning agent_id
+    )
+    select count(*)::int into v_n
+      from ins;
+  end if;
+
+  update public.scraped_leads set demand_notified_at = now() where id = p_id;
   perform set_config('app.scraped_lead_notify_id', '', true);
-  return coalesce(v_n, 0);
-end;
-$$;
+
+  return v_n;
+end $function$;
 
 revoke all on function public.scraped_lead_digest_cfg(text, integer) from public, anon, authenticated;
 revoke all on function public.scraped_lead_digest_shabbat(timestamptz) from public, anon, authenticated;
@@ -593,21 +947,12 @@ grant execute on function public.scraped_lead_daily_digest_run(timestamptz, bool
 grant execute on function public.scraped_lead_digest_suppress_one() to service_role;
 grant execute on function public.scraped_lead_notify_demand(uuid) to service_role;
 
-do $inner$
-begin
-  if to_regprocedure('public.scraped_lead_notify_demand_inner(uuid)') is not null then
-    revoke all on function public.scraped_lead_notify_demand_inner(uuid) from public, anon, authenticated;
-    grant execute on function public.scraped_lead_notify_demand_inner(uuid) to service_role;
-  end if;
-end
-$inner$;
-
 comment on function public.scraped_lead_daily_digest_preview(timestamptz) is
   'מה כל סוכן/ת היה/הייתה מקבל/ת בסיכום היומי של לידים מ-scraped_leads, בלי לכתוב התראה. עובד גם כשהדגל כבוי. service_role בלבד.';
 comment on function public.scraped_lead_daily_digest_run(timestamptz, boolean) is
   'כותב scraped_lead_digest אחד לסוכן/ת עם לידים חדשים. כבוי כש-scraped_lead_daily_digest_enabled הוא 0. השליחה מפוזרת על עשר הדקות של החלון. בלי שליחה משישי 13:00 עד סוף שבת. service_role בלבד.';
 comment on function public.scraped_lead_notify_demand(uuid) is
-  'עוטפת את scraped_lead_notify_demand_inner ומסמנת את הליד, כדי שהסיכום היומי יוכל להשתיק רק את ההתראה הזו.';
+  'התראת ביקוש פתוח. מסמנת את הליד ל-scraped_lead_digest_suppress_one, כדי שהסיכום היומי ישתיק רק את ההתראה הזו.';
 
 do $do$
 begin

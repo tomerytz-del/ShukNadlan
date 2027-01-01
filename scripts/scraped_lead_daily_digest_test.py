@@ -207,10 +207,9 @@ def main():
     psql(db, sql_text=SETUP)
     psql(db, sql=MIGRATION)
     psql(db, sql=MIGRATION)
-    wrapped = psql(db, sql_text="select public.scraped_lead_notify_demand('00000000-0000-0000-0000-000000000099')")
-    inner = psql(db, sql_text="select count(*) from pg_proc where proname = 'scraped_lead_notify_demand_inner'")
-    if wrapped != "1" or inner != "1":
-        fail(f"העטיפה של scraped_lead_notify_demand לא נשמרה: {wrapped} {inner}")
+    marked = psql(db, sql_text="select (prosrc like '%app.scraped_lead_notify_id%' and prosrc like '%notif_burst_demand_fanout%')::text from pg_proc where proname = 'scraped_lead_notify_demand'")
+    if marked != "true":
+        fail(f"גוף scraped_lead_notify_demand בלי סימון הליד או בלי תקרת 15: {marked}")
 
     enabled = psql(db, sql_text="select value from pricing_config where key = 'scraped_lead_daily_digest_enabled'")
     tiberias = psql(db, sql_text="select value from pricing_config where key = 'scraped_lead_daily_digest_exclude_tiberias'")
