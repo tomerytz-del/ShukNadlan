@@ -197,7 +197,7 @@ export function notificationPath(it: NotifTarget): string | null {
   if (agenda && it.type === "agenda_reminder") return `/crm?goto=accAgenda&agenda=${agenda}`;
   if (agreement) return `/crm?goto=accAgreements&agreement=${agreement}`;
   if (it.type === "lead_prefs_default") return "/crm?goto=accPrefs&focus=lead_prefs";
-  if (it.type === "open_demand") return OPEN_DEMAND_PATH;
+  if (it.type === "open_demand" || it.type === "scraped_lead_digest") return OPEN_DEMAND_PATH;
   if (it.type === "leads_digest" || it.type === "digest") return OPEN_LEADS_PATH;
   if (it.type === "unpublished_nudge" && !property) {
     return "/crm?goto=accProperties&filter=unpublished";
@@ -476,7 +476,7 @@ function allScreensPath(
   const types = new Set(items.map((it) => it.type));
   if (types.size === 1) {
     const t = [...types][0];
-    if (t === "open_demand") return OPEN_DEMAND_PATH;
+    if (t === "open_demand" || t === "scraped_lead_digest") return OPEN_DEMAND_PATH;
     if (t === "unpublished_nudge") return "/crm?goto=accProperties&filter=unpublished";
     if (t === "client_match") return "/crm?goto=accClients";
     if (t === "new_lead" || t === "review_request" || t === "leads_digest" || t === "digest") {

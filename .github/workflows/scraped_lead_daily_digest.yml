@@ -1,0 +1,40 @@
+name: סיכום יומי של לידים מלוחות
+
+# הדגלים נולדים כבויים. הבדיקה מריצה את המיגרציה פעמיים ומוודאת
+# שאין שליחה כבויה, ששישי מ-13:00 סגור, ושטבריה בחוץ כברירת מחדל.
+
+on:
+  pull_request:
+    paths:
+      - "supabase/migrations/20280713090000_scraped_lead_daily_digest.sql"
+      - "scripts/scraped_lead_daily_digest_test.py"
+      - ".github/workflows/scraped_lead_daily_digest.yml"
+  push:
+    branches: [main]
+    paths:
+      - "supabase/migrations/20280713090000_scraped_lead_daily_digest.sql"
+      - "scripts/scraped_lead_daily_digest_test.py"
+      - ".github/workflows/scraped_lead_daily_digest.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Postgres מקומי
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql
+          cluster="$(sudo pg_lsclusters --no-header | awk 'NR==1 {print $1, $2}')"
+          sudo pg_ctlcluster $cluster start || true
+          sudo -u postgres createuser --superuser "$USER" || true
+
+      - name: בדיקת הסיכום היומי
+        run: python3 scripts/scraped_lead_daily_digest_test.py

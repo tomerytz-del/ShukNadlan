@@ -52,6 +52,7 @@ check("הסלמה פותחת את הליד", notificationPath({ type: "lead_resp
 check("ליד בלי מזהה הוא הרשימה", notificationPath({ type: "new_lead" }) === "/crm?goto=accLeads");
 check("סיכום לידים הוא הרשימה", notificationPath({ type: "leads_digest" }) === "/crm?goto=accLeads" && notificationPath({ type: "digest" }) === "/crm?goto=accLeads");
 check("ביקוש נשאר בלשונית", notificationPath({ type: "open_demand" }) === "/crm?goto=accLeads&tab=demand");
+check("סיכום יומי נפתח לביקוש הפתוח", notificationPath({ type: "scraped_lead_digest" }) === "/crm?goto=accLeads&tab=demand");
 check("action_path גובר", notificationPath({ type: "new_lead", lead_id: ID, action_path: "/crm?goto=accLeads" }) === "/crm?goto=accLeads");
 check("action_path זר נזרק", notificationPath({ type: "new_lead", lead_id: ID, action_path: "https://evil.example/x" }) === `/crm?goto=accLeads&lead=${ID}`);
 check("לוכסן כפול נזרק", notificationPath({ type: "new_lead", lead_id: ID, action_path: "//evil" }) === `/crm?goto=accLeads&lead=${ID}`);

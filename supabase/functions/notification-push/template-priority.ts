@@ -20,6 +20,7 @@ const SUMMARY_TYPES = new Set([
   "client_match",
   "listing_match",
   "share_digest",
+  "scraped_lead_digest",
   "system",
   "platform_signup",
   "leads_digest",

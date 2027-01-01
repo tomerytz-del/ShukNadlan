@@ -4352,7 +4352,7 @@ function openNotificationTarget(n){
     return go('accProperties', () => openPropertyFilterFromParam('unpublished'));
   if (clientId && clientRows.some(c => c.id === clientId))
     return go('accClients', () => openClientFromParam(clientId));
-  if (n.type === 'open_demand' && typeof openLeadsDemand === 'function')
+  if ((n.type === 'open_demand' || n.type === 'scraped_lead_digest') && typeof openLeadsDemand === 'function')
     return go('accLeads', openLeadsDemand);
   if (n.related_lead_id && ['new_lead','review_request','system','lead_response_reminder','lead_response_escalation'].includes(n.type))
     return go('accLeads', () => openLeadFromParam(n.related_lead_id));
@@ -31315,6 +31315,9 @@ const NOTIF_TYPES = [
   { type:'open_demand',    tone:'',       goto:'accLeads',    focus:'#leadsList',
     title:'ביקוש פתוח',
     sub:'מישהו/י בעיר שלך כתב/ה בפייסבוק מה הוא/היא מחפש/ת או מוכר/ת. בלי עלות, לכל הסוכנים באזור.' },
+  { type:'scraped_lead_digest', tone:'',  goto:'accLeads',    focus:'#leadsList',
+    title:'סיכום יומי של ביקוש פתוח',
+    sub:'פעם ביום, רשימה אחת של לידים חדשים באזור שלך שעדיין אפשר ללחוץ עליהם אני פונה.' },
   { type:'unpublished_nudge', tone:'', goto:'accProperties', focus:'#propertiesList',
     title:'נכסים שלא באוויר',
     sub:'תזכורת שבועית אחת: טיוטה שלא פורסמה, או נכס שירד מהמדף. בכרטיס: לפרסם, שת״פ, או לא עכשיו.' },
