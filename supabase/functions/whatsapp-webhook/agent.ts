@@ -669,7 +669,7 @@ const clientFields = {
 // ש-`notifications_type_check` מתיר. ‏review_alert ו-lead_unrouted אינם כאן
 // בכוונה: הם של מנהל/ת הפלטפורמה ומגיעים גם במייל.
 const NOTIFY_TYPES = [
-  "new_lead", "open_demand", "match_digest", "system", "agenda_reminder",
+  "new_lead", "open_demand", "scraped_lead_digest", "match_digest", "system", "agenda_reminder",
   "agreement_signed", "review_new", "review_request", "marketing_copy", "deal_closed",
 ];
 

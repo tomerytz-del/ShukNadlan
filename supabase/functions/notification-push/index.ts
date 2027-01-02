@@ -229,6 +229,8 @@ const ACC_BY_TYPE: Record<string, string> = {
   // ‏ביקוש פתוח מפוסט בפייסבוק (20270812090000) - ללשונית "ביקוש פתוח" ב"הלידים
   // שלי"; ‏itemPath מוסיף tab=demand, ולכן גם כמה ביקושים בהודעה אחת הם כפתור
   open_demand: "accLeads",
+  // סיכום יומי של לידים מ-scraped_leads. אותו יעד כמו ביקוש פתוח.
+  scraped_lead_digest: "accLeads",
   // תזכורת שבועית על נכסים שלא באוויר (20271029190000). נכס אחד נפתח
   // בכרטיס; כמה נכסים נפתחים לרשימה המסוננת.
   unpublished_nudge: "accProperties",

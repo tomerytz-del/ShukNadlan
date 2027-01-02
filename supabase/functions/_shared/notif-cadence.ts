@@ -52,6 +52,7 @@ export const CADENCE_GROUP_MAP: Record<string, CadenceGroupId> = {
   board_price_drop: "matches",
   showcase_meeting: "meetings",
   open_demand: "open_demand",
+  scraped_lead_digest: "open_demand",
   listing_match: "matches",
   client_match: "matches",
   match_digest: "matches",

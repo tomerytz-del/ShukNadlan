@@ -543,7 +543,7 @@ function mountHubQuiet(){
    כאן נכנס לקבוצת העסקאות (או לניהול הפלטפורמה, אם הוא view:'admin') - כך
    הוא לא נעלם מהמסך גם אם שכחו להוסיף אותו */
 const NOTIF_GROUPS = [
-  { key:'leads',   title:'לידים ולקוחות', types:['new_lead', 'open_demand', 'showcase_meeting', 'showcase_activity', 'match_digest', 'retention_warning', 'client_match'] },
+  { key:'leads',   title:'לידים ולקוחות', types:['new_lead', 'open_demand', 'scraped_lead_digest', 'showcase_meeting', 'showcase_activity', 'match_digest', 'retention_warning', 'client_match'] },
   { key:'agenda',  title:'יומן והמנטור', types:['agenda_reminder', 'coach_daily', '__reminders', 'onboarding_property', 'onboarding_client', 'onboarding_agreement', 'onboarding_lead', 'onboarding_license'] },
   { key:'deals',   title:'עסקאות, הסכמים ונכסים', types:['agreement_signed', 'deal_closed', 'marketing_copy', 'system', 'share_digest', 'listing_match', 'call_deleted_by_manager'] },
   { key:'reviews', title:'ביקורות', types:['review_new', 'review_request'] },
@@ -551,7 +551,7 @@ const NOTIF_GROUPS = [
 ];
 /* "רק דחוף" בוואטסאפ: אדם מחכה בצד השני, או שהשעה נקבעה מראש */
 const NOTIF_URGENT = new Set(['new_lead', 'showcase_meeting', 'agenda_reminder', 'agreement_signed', 'lead_unrouted', 'security_alert']);
-const NOTIF_FREQ = { match_digest:'3 פעמים ביום', coach_daily:'כל בוקר' };
+const NOTIF_FREQ = { match_digest:'3 פעמים ביום', coach_daily:'כל בוקר', scraped_lead_digest:'פעם ביום' };
 const REMINDER_CADENCES = [['weekly', 'פעם בשבוע'], ['daily', 'עד פעם ביום'], ['off', 'כבוי']];
 
 /* אותן חמש קבוצות כמו CADENCE_GROUPS. סוג לא ממופה הוא system_mentor. */
@@ -590,6 +590,7 @@ const NOTIF_CADENCE_TYPE_GROUP = {
   board_price_drop: 'matches',
   showcase_meeting: 'meetings',
   open_demand: 'open_demand',
+  scraped_lead_digest: 'open_demand',
   listing_match: 'matches',
   client_match: 'matches',
   match_digest: 'matches',

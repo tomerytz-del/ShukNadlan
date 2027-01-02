@@ -23,7 +23,7 @@ const item = (type: string) => ({ type, id: type });
 
 check("שורה 1", TIER1_TYPES.every((type) => templateTier(type) === 1));
 check("ביקוש פתוח הוא שורה 2", templateTier("open_demand") === 2);
-check("סיכום הוא שורה 3", templateTier("match_digest") === 3 && templateTier("share_digest") === 3);
+check("סיכום הוא שורה 3", templateTier("match_digest") === 3 && templateTier("share_digest") === 3 && templateTier("scraped_lead_digest") === 3);
 
 const mixed = planTemplateSlots(
   [item("match_digest"), item("open_demand"), item("new_lead"), item("ops_alert")],
